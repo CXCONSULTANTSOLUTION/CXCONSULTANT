@@ -1,0 +1,22 @@
+# Decisions (from the owner) / 决定记录
+
+| # | 决定 Decision | Where it shows in the app |
+|---|---|---|
+| 1 | 叮当 = ADAM = 老板 Boss. | Login `adam`, staff name `ADAM`. Aliases 叮当 / ADM map to ADAM on import. |
+| 2 | 押金 = deposit actually received. 余额 = what the customer still owes. A filled 支付日期 means paid in full. | Import: 押金 → deposit payment; 支付日期 → balance payment for the rest. |
+| 3 | Log in with username + password. Boss sets up accounts. | `/users`. Temporary password shown once; it must be changed at first login. |
+| 4 | Track P&L and cash: **seeing money in and money out is the top priority.** | `/money` (资金流水): in/out per month or day, where money came from, where it went, account balances, CSV. |
+| 5 | **RM is RM, RMB is RMB. Never convert, never add them together.** | There are no exchange rates in the app. Every total is shown once per currency. (The old system added RMB into MYR totals and into the bonus pool.) |
+| 6 | Ignore the compliance flag (personal use). | The KB 合规复核 status is kept in product notes only. Only 暂停服务 makes a product "not offered". |
+| 7 | Small questions such as "can you guarantee approval?" are answered by staff, **not escalated**. | Phase 4 AI rules: escalate only for no price, a discount over the limit, refunds and real complaints. |
+| 8 | Reminders for payment collection, etc. | Phase 2: balance due date + follow-up date reminders in the app. Phase 4: Telegram. The reminder-hub repo will be checked once Claude can access it. |
+| 9 | Clicking a dashboard number shows the orders behind it. | Owed cards → `/owed` (per customer, unpaid orders). Negative profit → `/orders?negativeProfit=1` with a "why" column, biggest loss first. |
+| 10 | AI reply screen should feel like WhatsApp chat. | Phase 4: customer list on the left; chat bubbles (customer grey/left, AI drafts green/right with Copy / Edit / Send to Boss); message box at the bottom. |
+| 11 | Telling the AI "Tan Ah Kow paid" should record the payment. | Phase 4: the AI finds the customer's open orders and shows a **confirm card** in the chat (order, amount, account). One click records the payment, issues the receipt number and marks the order paid. It never saves without that click: payments cannot be edited, and names can repeat. |
+
+## Accounting rules found in the data
+- **Adj Cost** in CX_2026 is a deduction from what the customer pays (the sheet's BALANCE = J+K−L−N), not extra cost.
+- **Extra Fee** is a pass-through charged to the customer (e.g. PTKS fines). It counts in the total and in profit, so those orders no longer show false losses.
+- Profit = sell + extra − cost − agent share (分成利润), in the order's own currency. The old export's 利润 ignores the share and the extra fee.
+- Balance payments are **not invented** for the export. Orders marked 已完成 that only have a deposit are listed separately ("old sheet orders with no payment recorded") so the Boss can confirm them. CX_2026 rows with no deposit and no 支付日期 are listed the same way.
+- Orders with sell price 0 are a missing price, not a loss. They are in the "sell price 0" review list, not the negative-profit list.

@@ -160,7 +160,7 @@ export function orderScope(user: SessionUser): SQL | undefined {
   return sql`false`;
 }
 
-async function selectOrders(db: DbOrTx, where: SQL | undefined, opts: { limit?: number; offset?: number; order?: 'date' | 'id' } = {}) {
+async function selectOrders(db: DbOrTx, where: SQL | undefined, opts: { limit?: number; offset?: number; order?: 'date' | 'id' | 'loss' } = {}) {
   const q = db
     .select({
       id: orders.id,
@@ -195,7 +195,10 @@ async function selectOrders(db: DbOrTx, where: SQL | undefined, opts: { limit?: 
     .leftJoin(agents, eq(agents.id, orders.agentId))
     .leftJoin(suppliers, eq(suppliers.id, orders.supplierId))
     .where(where)
-    .orderBy(opts.order === 'id' ? asc(orders.id) : desc(orders.orderDate), desc(orders.id))
+    .orderBy(
+      opts.order === 'id' ? asc(orders.id) : opts.order === 'loss' ? sql`${orders.sellPrice} + ${orders.extraFee} - ${orders.cost} - ${orders.profitShare}` : desc(orders.orderDate),
+      desc(orders.id),
+    )
     .$dynamic();
   if (opts.limit) q.limit(opts.limit);
   if (opts.offset) q.offset(opts.offset);
@@ -234,10 +237,10 @@ export async function listOrders(db: DB, user: SessionUser, input: Record<string
   if (f.paid === 'unpaid') conds.push(sql`not ${orders.cancelled} and (${totalSql} <= 0 or ${totalSql} - ${receivedSql}::numeric > 0)`);
   if (f.negativeProfit) {
     if (!canSeeCost(user)) throw forbidden();
-    conds.push(sql`not ${orders.cancelled} and ${totalSql} - ${orders.cost} - ${orders.profitShare} < 0`);
+    conds.push(sql`not ${orders.cancelled} and ${orders.sellPrice} > 0 and ${totalSql} - ${orders.cost} - ${orders.profitShare} < 0`);
   }
   const where = conds.length ? and(...conds) : undefined;
-  const rows = await selectOrders(db, where, { limit: f.pageSize, offset: (f.page - 1) * f.pageSize });
+  const rows = await selectOrders(db, where, { limit: f.pageSize, offset: (f.page - 1) * f.pageSize, order: f.negativeProfit ? 'loss' : 'date' });
   const [{ n }] = (await db
     .select({ n: sql<number>`count(*)::int` })
     .from(orders)

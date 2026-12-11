@@ -402,19 +402,31 @@ export async function expenseCategories(db: DB): Promise<string[]> {
   return s?.c ?? [];
 }
 
+/**
+ * Imported orders whose payment status the old sheets don't show: CX_2026 rows with no deposit and no
+ * 支付日期, and export rows marked 已完成 with only the deposit. Probably paid, but not recorded, so they
+ * are counted apart from money that is really owed.
+ */
+export const UNCONFIRMED_SQL = sql`coalesce(o.source = 'import' and ((o.import_key like 'cx2026:%' and coalesce(r.received, 0) = 0) or o.import_ref->>'_progress' = '已完成'), false)`;
+
 /** Money customers still owe, per currency (open, not cancelled orders). Staff: own orders only. */
 export async function owedByCurrency(db: DB, user: SessionUser) {
   const scope = user.role === 'staff' ? sql`and o.staff_user_id = ${user.id}` : user.role === 'agent' ? sql`and false` : sql``;
   const rows = (await db.execute(sql`
-    select o.currency, count(*)::int as n, sum(o.sell_price + o.extra_fee - coalesce(r.received, 0))::text as owed
+    select o.currency, ${UNCONFIRMED_SQL} as unconfirmed, count(*)::int as n, sum(o.sell_price + o.extra_fee - coalesce(r.received, 0))::text as owed
     from orders o
     left join lateral (
       select sum(case when p.kind = 'refund' then -p.amount else p.amount end) as received
       from payments p where p.order_id = o.id and p.kind <> 'reversal' and p.reversed_by_payment_id is null
     ) r on true
     where not o.cancelled and o.sell_price + o.extra_fee - coalesce(r.received, 0) > 0 ${scope}
-    group by 1`)) as unknown as { currency: Currency; n: number; owed: string }[];
-  const out: Record<Currency, { orders: number; owed: string }> = { RM: { orders: 0, owed: '0.00' }, RMB: { orders: 0, owed: '0.00' } };
-  for (const r of rows) out[r.currency] = { orders: r.n, owed: d(r.owed).toFixed(2) };
+    group by 1, 2`)) as unknown as { currency: Currency; unconfirmed: boolean; n: number; owed: string }[];
+  type Owed = { orders: number; owed: string; unconfirmedOrders: number; unconfirmed: string };
+  const out: Record<Currency, Owed> = { RM: { orders: 0, owed: '0.00', unconfirmedOrders: 0, unconfirmed: '0.00' }, RMB: { orders: 0, owed: '0.00', unconfirmedOrders: 0, unconfirmed: '0.00' } };
+  for (const r of rows) {
+    const o = out[r.currency];
+    if (r.unconfirmed) out[r.currency] = { ...o, unconfirmedOrders: o.unconfirmedOrders + r.n, unconfirmed: d(o.unconfirmed).plus(r.owed).toFixed(2) };
+    else out[r.currency] = { ...o, orders: o.orders + r.n, owed: d(o.owed).plus(r.owed).toFixed(2) };
+  }
   return out;
 }

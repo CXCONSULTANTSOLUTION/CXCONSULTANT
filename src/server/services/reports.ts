@@ -13,7 +13,7 @@ export const REVIEW_LISTS = {
   no_sell_price: { label: '售价为 0 / 空白 Sell price 0 or blank', where: sql`${orders.sellPrice} = 0 and not ${orders.cancelled}` },
   negative_profit: {
     label: '利润为负 Negative profit',
-    where: sql`not ${orders.cancelled} and ${orders.sellPrice} + ${orders.extraFee} - ${orders.cost} - ${orders.profitShare} < 0`,
+    where: sql`not ${orders.cancelled} and ${orders.sellPrice} > 0 and ${orders.sellPrice} + ${orders.extraFee} - ${orders.cost} - ${orders.profitShare} < 0`,
   },
   no_cost: { label: '没有填成本 No cost entered', where: sql`not ${orders.cancelled} and ${orders.cost} = 0 and ${orders.sellPrice} + ${orders.extraFee} > 0` },
   no_agent: { label: '没有代理 No agent', where: sql`${orders.agentId} is null` },
