@@ -6,6 +6,10 @@ import { HttpError } from '@/server/http';
 import { getOrder } from '@/server/services/orders';
 import { listPaymentsForOrder } from '@/server/services/payments';
 import { money } from '@/components/fmt';
+import { EditOrderForm, PaymentForm, ReverseButton } from '@/components/OrderActions';
+import { listAccounts } from '@/server/services/money';
+import { todayKL } from '@/server/time';
+import Link from 'next/link';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,6 +22,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const v = orderView(o, user.role);
   const pays = await listPaymentsForOrder(db, id);
   const seesCost = 'profit' in v;
+  const isBoss = user.role === 'boss';
+  const canEdit = user.role === 'boss' || user.role === 'staff';
+  const accounts = (await listAccounts(db)).filter((a) => a.active).map((a) => ({ id: a.id, name: a.name, currency: a.currency }));
+  const formOrder = { id: o.id, currency: o.currency, sellPrice: o.sellPrice, extraFee: o.extraFee, stage: o.stage, followUpDate: o.followUpDate, balanceDueDate: o.balanceDueDate, notes: o.notes, balance: o.balance, cancelled: o.cancelled, ...(isBoss ? { cost: o.cost, profitShare: o.profitShare } : {}) };
   return (
     <>
       <h1>{o.orderNo} · {o.customerName}{o.passportLast4 ? <span className="muted"> (护照尾号 …{o.passportLast4})</span> : null}</h1>
@@ -36,12 +44,14 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           {seesCost && <div className="muted">成本 Cost {money(o.currency, o.cost)} · 分成 Share {money(o.currency, o.profitShare)} · 利润 <b className={Number(o.profit) < 0 ? 'out' : ''}>{money(o.currency, o.profit)}</b></div>}
         </div>
       </div>
+      {canEdit && <><h2>更新订单 Update order</h2><div className="card"><EditOrderForm order={formOrder} isBoss={isBoss} /></div></>}
+      {canEdit && <><h2>收款 Record a payment</h2><div className="card"><PaymentForm order={formOrder} accounts={accounts} isBoss={isBoss} today={todayKL()} /></div></>}
       <h2>收款记录 Payments</h2>
       <div className="tablewrap"><table>
         <thead><tr><th>收据 Receipt</th><th>日期 Date</th><th>类型 Kind</th><th>方式 Method</th><th className="num">金额 Amount</th><th /></tr></thead>
         <tbody>
           {pays.map((p) => (
-            <tr key={p.id}><td>{p.receiptNo}</td><td>{p.paidOn}</td><td>{p.kind}</td><td>{p.method ?? ''}</td><td className="num">{money(o.currency, p.amount)}</td><td>{p.reversedByPaymentId ? <span className="badge grey">已冲销 Reversed</span> : ''}</td></tr>
+            <tr key={p.id}><td><Link href={`/receipts/${p.id}`}>{p.receiptNo}</Link></td><td>{p.paidOn}</td><td>{p.kind}</td><td>{p.method ?? ''}</td><td className="num">{money(o.currency, p.amount)}</td><td>{p.reversedByPaymentId ? <span className="badge grey">已冲销 Reversed</span> : p.kind !== 'reversal' && isBoss ? <ReverseButton paymentId={p.id} /> : ''}</td></tr>
           ))}
           {pays.length === 0 && <tr><td colSpan={6} className="muted">还没有收款 No payments yet</td></tr>}
         </tbody>

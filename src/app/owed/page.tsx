@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { requirePageUser } from '@/server/auth/page';
 import { getDb } from '@/server/db/client';
 import { money } from '@/components/fmt';
+import { ConfirmPaidButton } from '@/components/OrderActions';
 import { UNCONFIRMED_SQL } from '@/server/services/money';
 
 export const dynamic = 'force-dynamic';
@@ -46,13 +47,14 @@ export default async function OwedPage({ searchParams }: { searchParams: Promise
       {show === 'unconfirmed' && <p className="muted">这些订单在旧表里没有填押金/支付日期，或已完成但只记了押金。多半已经付清，请确认后补记收款。These came from the old sheets with no payment filled in, or marked 已完成 with only the deposit. Most are probably paid — confirm and record the payment.</p>}
       <p>{groups.length} 位客户 customers, 合计 total <b className="warn">{money(cur, grand)}</b></p>
       <div className="tablewrap"><table>
-        <thead><tr><th>客户 Customer</th><th>订单 Order</th><th>日期 Date</th><th>产品 Product</th><th>跟进 Staff</th><th>尾款到期 Due</th><th className="num">还欠 Owed</th></tr></thead>
+        <thead><tr><th>客户 Customer</th><th>订单 Order</th><th>日期 Date</th><th>产品 Product</th><th>跟进 Staff</th><th>尾款到期 Due</th><th className="num">还欠 Owed</th>{show === 'unconfirmed' && user.role === 'boss' && <th />}</tr></thead>
         <tbody>
           {groups.map((g) => g.rows.map((r, i) => (
             <tr key={r.id}>
               {i === 0 && <td rowSpan={g.rows.length}><b>{g.name}</b><div className="warn">{money(cur, g.total)}</div></td>}
               <td><Link href={`/orders/${r.id}`}>{r.order_no}</Link></td><td>{r.order_date}</td><td>{r.product ?? '—'}</td><td>{r.staff ?? '—'}</td>
               <td>{r.balance_due_date ?? ''}</td><td className="num">{money(cur, r.owed)}</td>
+              {show === 'unconfirmed' && user.role === 'boss' && <td><ConfirmPaidButton orderId={r.id} label={r.order_no} /></td>}
             </tr>
           )))}
         </tbody>

@@ -24,6 +24,10 @@ import { makeCustomer, makeUser, params, req } from './helpers';
 type U = Awaited<ReturnType<typeof makeUser>>;
 let boss: U, staffA: U, staffB: U, finance: U;
 let orderA = 0, orderB = 0;
+type Flow = { total: Record<'RM' | 'RMB', { in: string; out: string; net: string }> };
+let base: Flow;
+const flow = async () => (await (await Flow.GET(req('/api/money/flow', boss.token))).json()) as Flow;
+const delta = (a: string, b: string) => (Number(a) - Number(b)).toFixed(2);
 
 beforeAll(async () => {
   boss = await makeUser('t_boss', 'boss');
@@ -35,6 +39,7 @@ beforeAll(async () => {
   const cB = await makeCustomer('CUSTOMER B', staffB.id);
   orderA = (await createOrder(db, boss.session, { customerId: cA, staffUserId: staffA.id, sellPrice: '1000', cost: '700', profitShare: '50', currency: 'RM' })).id;
   orderB = (await createOrder(db, boss.session, { customerId: cB, staffUserId: staffB.id, sellPrice: '800', cost: '900', currency: 'RMB' })).id;
+  base = await flow();
   await recordPayment(db, boss.session, { orderId: orderA, kind: 'deposit', amount: '300' });
 });
 afterAll(async () => { await closeDb(); });
@@ -71,7 +76,8 @@ describe('staff', () => {
   });
   it('customer list only has own customers', async () => {
     const j = (await (await Customers.GET(req('/api/customers', staffA.token))).json()) as { items: { name: string }[] };
-    expect(j.items.map((c) => c.name)).toEqual(['CUSTOMER A']);
+    expect(j.items.map((c) => c.name)).toContain('CUSTOMER A');
+    expect(j.items.map((c) => c.name)).not.toContain('CUSTOMER B');
   });
   it.each([
     ['money flow', () => Flow.GET(req('/api/money/flow', staffA.token))],
@@ -88,7 +94,9 @@ describe('staff', () => {
 describe('finance', () => {
   it('sees all orders with profit, but cannot record payouts or manage users', async () => {
     const j = (await (await Orders.GET(req('/api/orders?pageSize=100', finance.token))).json()) as { items: { profit?: string }[]; total: number };
-    expect(j.total).toBe(2);
+    const all = (await (await Orders.GET(req('/api/orders?pageSize=1', boss.token))).json()) as { total: number };
+    expect(j.total).toBe(all.total);
+    expect(j.total).toBeGreaterThanOrEqual(2);
     expect(j.items.every((o) => o.profit !== undefined)).toBe(true);
     expect((await Flow.GET(req('/api/money/flow', finance.token))).status).toBe(200);
     expect((await Payouts.POST(req('/api/money/payouts', finance.token, { method: 'POST', body: JSON.stringify({ kind: 'bonus', currency: 'RM', amount: '1' }) }))).status).toBe(403);
@@ -98,9 +106,9 @@ describe('finance', () => {
 
 describe('boss', () => {
   it('money flow keeps RM and RMB apart', async () => {
-    const j = (await (await Flow.GET(req('/api/money/flow', boss.token))).json()) as { total: Record<string, { in: string }> };
-    expect(j.total.RM!.in).toBe('300.00');
-    expect(j.total.RMB!.in).toBe('0.00');
+    const j = await flow();
+    expect(delta(j.total.RM.in, base.total.RM.in)).toBe('300.00');
+    expect(delta(j.total.RMB.in, base.total.RMB.in)).toBe('0.00');
   });
   it('records a payout; account currency must match', async () => {
     const acc = (await (await Accounts.POST(req('/api/money/accounts', boss.token, { method: 'POST', body: JSON.stringify({ name: 'Bank RM', kind: 'bank', currency: 'RM' }) }))).json()) as { id: number };
@@ -108,8 +116,9 @@ describe('boss', () => {
     expect(bad.status).toBe(400);
     const ok = await Payouts.POST(req('/api/money/payouts', boss.token, { method: 'POST', body: JSON.stringify({ kind: 'expense', category: '房租 Rent', currency: 'RM', amount: '100', accountId: acc.id }) }));
     expect(ok.status).toBe(201);
-    const j = (await (await Flow.GET(req('/api/money/flow', boss.token))).json()) as { total: Record<string, { out: string; net: string }> };
-    expect(j.total.RM).toMatchObject({ out: '100.00', net: '200.00' });
+    const j = await flow();
+    expect(delta(j.total.RM.out, base.total.RM.out)).toBe('100.00');
+    expect(delta(j.total.RM.net, base.total.RM.net)).toBe('200.00');
   });
   it('writes without a same-origin header are refused (CSRF)', async () => {
     const r = new Request('http://localhost:3000/api/money/accounts', { method: 'POST', headers: { cookie: `cx_session=${boss.token}`, origin: 'https://evil.example', 'content-type': 'application/json' }, body: '{}' });

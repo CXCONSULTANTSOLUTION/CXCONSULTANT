@@ -1,0 +1,91 @@
+'use client';
+import { useState } from 'react';
+import { send } from './client';
+import { STAGE_OPTIONS } from './stageOptions';
+
+type Account = { id: number; name: string; currency: 'RM' | 'RMB' };
+type O = { id: number; currency: 'RM' | 'RMB'; sellPrice: string; extraFee: string; stage: number; followUpDate: string | null; balanceDueDate: string | null; notes: string | null; balance: string; cancelled: boolean; cost?: string; profitShare?: string };
+
+function useMsg() {
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const run = async (fn: () => Promise<string>, reload = true) => {
+    try { setMsg({ ok: true, text: await fn() }); if (reload) setTimeout(() => location.reload(), 700); } catch (x) { setMsg({ ok: false, text: (x as Error).message }); }
+  };
+  return { msg, run, view: msg && <span className={msg.ok ? 'ok' : 'error'}>{msg.text}</span> };
+}
+
+export function PaymentForm({ order, accounts, isBoss, today }: { order: O; accounts: Account[]; isBoss: boolean; today: string }) {
+  const [kind, setKind] = useState('balance');
+  const [full, setFull] = useState(true);
+  const m = useMsg();
+  if (order.cancelled && !isBoss) return null;
+  return (
+    <form className="inline" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); m.run(async () => {
+      const amount = kind === 'balance' && full ? undefined : f.get('amount');
+      const r = await send<{ receiptNo: string; id: number }>(`/api/orders/${order.id}/payments`, { kind, amount, accountId: f.get('accountId') ? Number(f.get('accountId')) : null, method: f.get('method') || null, reference: f.get('reference') || null, paidOn: f.get('paidOn') || undefined });
+      window.open(`/receipts/${r.id}`, '_blank');
+      return `已记录，收据 Recorded, receipt ${r.receiptNo}`;
+    }); }}>
+      <label>类型 Kind<select value={kind} onChange={(e) => setKind(e.target.value)}><option value="balance">尾款 Balance</option><option value="deposit">押金 Deposit</option>{isBoss && <option value="refund">退款 Refund</option>}</select></label>
+      {kind === 'balance' && <label>全部尾款 Full balance<select value={full ? '1' : '0'} onChange={(e) => setFull(e.target.value === '1')}><option value="1">是 {order.currency} {Number(order.balance).toLocaleString()}</option><option value="0">部分 Part</option></select></label>}
+      {!(kind === 'balance' && full) && <label>金额 {order.currency}<input name="amount" inputMode="decimal" size={10} required /></label>}
+      <label>账户 Account<select name="accountId"><option value="">—</option>{accounts.filter((a) => a.currency === order.currency).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>
+      <label>方式 Method<input name="method" list="methods" size={10} /><datalist id="methods"><option value="银行转账" /><option value="支付宝" /><option value="微信" /><option value="现金" /></datalist></label>
+      <label>参考号 Reference<input name="reference" size={12} /></label>
+      <label>日期 Date<input name="paidOn" type="date" defaultValue={today} /></label>
+      <button>记录收款 Record payment</button>
+      {m.view}
+    </form>
+  );
+}
+
+export function EditOrderForm({ order, isBoss }: { order: O; isBoss: boolean }) {
+  const m = useMsg();
+  return (
+    <form className="inline" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); m.run(async () => {
+      const body: Record<string, unknown> = { stage: Number(f.get('stage')), followUpDate: f.get('followUpDate') || null, balanceDueDate: f.get('balanceDueDate') || null, notes: f.get('notes') || null, sellPrice: f.get('sellPrice'), extraFee: f.get('extraFee') };
+      if (isBoss) Object.assign(body, { cost: f.get('cost'), profitShare: f.get('profitShare'), cancelled: f.get('cancelled') === '1' });
+      await send(`/api/orders/${order.id}`, body, 'PATCH');
+      return '已保存 Saved';
+    }); }}>
+      <label>阶段 Stage<select name="stage" defaultValue={order.stage}>{STAGE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label>跟进日 Follow-up<input name="followUpDate" type="date" defaultValue={order.followUpDate ?? ''} /></label>
+      <label>尾款到期 Balance due<input name="balanceDueDate" type="date" defaultValue={order.balanceDueDate ?? ''} /></label>
+      <label>售价 Price<input name="sellPrice" defaultValue={Number(order.sellPrice)} size={8} /></label>
+      <label>额外 Extra<input name="extraFee" defaultValue={Number(order.extraFee)} size={7} /></label>
+      {isBoss && <label>成本 Cost<input name="cost" defaultValue={Number(order.cost ?? 0)} size={8} /></label>}
+      {isBoss && <label>分成 Share<input name="profitShare" defaultValue={Number(order.profitShare ?? 0)} size={7} /></label>}
+      {isBoss && <label>状态<select name="cancelled" defaultValue={order.cancelled ? '1' : '0'}><option value="0">有效 Active</option><option value="1">取消 Cancelled</option></select></label>}
+      <label style={{ flex: 1, minWidth: 200 }}>备注 Notes<input name="notes" defaultValue={order.notes ?? ''} /></label>
+      <button className="secondary">保存 Save</button>
+      {m.view}
+    </form>
+  );
+}
+
+export function ReverseButton({ paymentId }: { paymentId: number }) {
+  const m = useMsg();
+  return (
+    <>
+      <button className="secondary" style={{ padding: '2px 8px' }} onClick={() => {
+        const reason = prompt('冲销原因 Reason for reversing this payment:');
+        if (reason) m.run(async () => { const r = await send<{ receiptNo: string }>(`/api/payments/${paymentId}/reverse`, { reason }); return `已冲销 Reversed (${r.receiptNo})`; });
+      }}>冲销 Reverse</button>
+      {m.view}
+    </>
+  );
+}
+
+/** Boss: an old-sheet order the customer already paid — record the balance in one click. */
+export function ConfirmPaidButton({ orderId, label }: { orderId: number; label: string }) {
+  const m = useMsg();
+  return (
+    <>
+      <button className="secondary" style={{ padding: '2px 8px' }} onClick={() => {
+        if (confirm(`确认这单已付清？ Confirm ${label} was paid in full? A balance payment will be recorded.`))
+          m.run(async () => { const r = await send<{ receiptNo: string }>(`/api/orders/${orderId}/payments`, { kind: 'balance', method: '旧表确认 Confirmed from old sheet' }); return r.receiptNo; });
+      }}>确认已付 Mark paid</button>
+      {m.view}
+    </>
+  );
+}

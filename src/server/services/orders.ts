@@ -264,3 +264,68 @@ export async function getOrdersByIds(db: DbOrTx, ids: number[]): Promise<OrderRo
   if (!ids.length) return [];
   return enrichOrders(await selectOrders(db, inArray(orders.id, ids)));
 }
+
+/** Fields staff may change on their own orders. Cost, agent share, owner and cancellation are Boss-only. */
+export const updateOrderSchema = z.object({
+  productId: z.number().int().positive().nullable().optional(),
+  agentId: z.number().int().positive().nullable().optional(),
+  supplierId: z.number().int().positive().nullable().optional(),
+  sellPrice: nonNegMoney.optional(),
+  extraFee: moneyStr.optional(),
+  stage: z.number().int().refine(isValidStage).optional(),
+  followUpDate: isoDate.nullable().optional(),
+  balanceDueDate: isoDate.nullable().optional(),
+  notes: z.string().max(2000).nullable().optional(),
+  // Boss only:
+  cost: nonNegMoney.optional(),
+  profitShare: nonNegMoney.optional(),
+  staffUserId: z.number().int().positive().nullable().optional(),
+  cancelled: z.boolean().optional(),
+});
+const BOSS_ONLY_FIELDS = ['cost', 'profitShare', 'staffUserId', 'cancelled'] as const;
+
+export async function updateOrder(db: DB, user: SessionUser, id: number, input: z.input<typeof updateOrderSchema>, requestId?: string) {
+  const data = updateOrderSchema.parse(input);
+  if (user.role === 'finance' || user.role === 'agent') throw forbidden();
+  if (user.role !== 'boss' && BOSS_ONLY_FIELDS.some((k) => data[k] !== undefined)) throw forbidden();
+  return db.transaction(async (tx) => {
+    const scope = orderScope(user);
+    const [before] = await tx.select().from(orders).where(scope ? and(eq(orders.id, id), scope) : eq(orders.id, id)).for('update').limit(1);
+    if (!before) throw notFound();
+    if (data.productId) {
+      const [p] = await tx.select({ id: products.id }).from(products).where(eq(products.id, data.productId)).limit(1);
+      if (!p) throw new HttpError(400, '产品不存在 Unknown product');
+    }
+    const set: Partial<typeof orders.$inferInsert> = { updatedAt: new Date(), updatedBy: user.id };
+    for (const [k, v] of Object.entries(data)) {
+      if (v === undefined) continue;
+      (set as Record<string, unknown>)[k] = ['sellPrice', 'extraFee', 'cost', 'profitShare'].includes(k) ? toMoney(v as string) : v;
+    }
+    const [after] = await tx.update(orders).set(set).where(eq(orders.id, id)).returning();
+    await writeAudit(tx, { userId: user.id, entity: 'order', entityId: id, action: 'update', before, after, requestId });
+    await raiseOrderEscalations(tx, id, user.id, requestId);
+    return after!;
+  });
+}
+
+/** Staff and Boss create customers. Only the last 4 passport characters are ever stored. */
+export const createCustomerSchema = z.object({
+  name: z.string().trim().min(1).max(100).transform((s) => s.toUpperCase()),
+  passport: z.string().trim().max(20).optional(),
+  nationality: z.string().trim().max(50).nullable().optional(),
+  contact: z.string().trim().max(100).nullable().optional(),
+  passExpiry: isoDate.nullable().optional(),
+});
+
+export async function createCustomer(db: DB, user: SessionUser, input: z.input<typeof createCustomerSchema>, requestId?: string) {
+  if (user.role === 'finance' || user.role === 'agent') throw forbidden();
+  const data = createCustomerSchema.parse(input);
+  const last4 = data.passport ? data.passport.replace(/[^A-Za-z0-9]/g, '').slice(-4).toUpperCase() : null;
+  if (last4 !== null && last4.length !== 4) throw new HttpError(400, '护照号码至少 4 位 Passport needs at least 4 characters');
+  const [c] = await db
+    .insert(customers)
+    .values({ name: data.name, passportLast4: last4, nationality: data.nationality ?? null, contact: data.contact ?? null, passExpiry: data.passExpiry ?? null, ownerUserId: user.role === 'staff' ? user.id : null })
+    .returning({ id: customers.id, name: customers.name, passportLast4: customers.passportLast4 });
+  await writeAudit(db, { userId: user.id, entity: 'customer', entityId: c!.id, action: 'create', after: c, requestId });
+  return c!;
+}

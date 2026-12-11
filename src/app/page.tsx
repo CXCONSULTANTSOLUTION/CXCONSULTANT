@@ -5,6 +5,7 @@ import { getDb } from '@/server/db/client';
 import { orders } from '@/server/db/schema';
 import { moneyFlow, owedByCurrency } from '@/server/services/money';
 import { reviewCounts } from '@/server/services/reports';
+import { listReminders } from '@/server/services/reminders';
 import { todayKL } from '@/server/time';
 import { money } from '@/components/fmt';
 
@@ -24,6 +25,8 @@ export default async function Dashboard() {
     .where(and(mine, sql`not ${orders.cancelled}`, lte(orders.followUpDate, today)));
   const flow = seesMoney ? await moneyFlow(db, user, { from: `${month}-01`, groupBy: 'month' }) : null;
   const review = seesMoney ? await reviewCounts(db, user) : [];
+  const rem = await listReminders(db, user);
+  const coll = rem.filter((r) => r.kind === 'collection');
 
   return (
     <>
@@ -63,10 +66,11 @@ export default async function Dashboard() {
             </Link>
           );
         })()}
-        <div className="card stat">
-          <div className="label">今天或之前要跟进 Follow-ups due</div>
-          <div className="value">{due?.n ?? 0}</div>
-        </div>
+        <Link href="/reminders" className="card stat" style={{ color: 'inherit' }}>
+          <div className="label">提醒 Reminders · 收款 collections / 跟进 follow-ups</div>
+          <div className="value">{coll.length} / {due?.n ?? 0}</div>
+          <div className="label"><span className="out">{rem.filter((r) => r.overdue).length} 已过期 overdue</span> · {rem.filter((r) => r.kind === 'pass_expiry').length} 准证快到期 passes expiring</div>
+        </Link>
       </div>
       <p><Link href="/orders?paid=unpaid">未付清订单 Unpaid orders →</Link></p>
       {seesMoney && (

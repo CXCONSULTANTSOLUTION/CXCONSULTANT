@@ -33,3 +33,7 @@ button:disabled { opacity:.6; cursor:default; }
 td.nowrap, th.nowrap { white-space:nowrap; }
 td.prod { min-width:180px; max-width:280px; }
 td.why { min-width:220px; }
+.receipt { max-width:640px; margin:0 auto; background:#fff; border:1px solid var(--line); padding:32px; }
+.receipt h1 { font-size:22px; margin:0; } .receipt .row { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px dashed var(--line); }
+.receipt .big { font-size:26px; font-weight:700; }
+@media print { header.top, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } .receipt { border:0; } }
