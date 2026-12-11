@@ -1,0 +1,19 @@
+# Customer data and generated reports never go into git (contains personal data)
+/data/*
+!/data/.gitkeep
+!/data/README.md
+
+node_modules/
+.next/
+out/
+coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+next-env.d.ts
+
+# secrets
+.env
+.env.*
+!.env.example
+backups/
