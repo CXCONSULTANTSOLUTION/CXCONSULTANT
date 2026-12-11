@@ -45,3 +45,21 @@ $$;
 --> statement-breakpoint
 CREATE TRIGGER payments_no_edit BEFORE UPDATE OR DELETE ON payments
   FOR EACH ROW EXECUTE FUNCTION payments_immutable();
+--> statement-breakpoint
+ALTER TABLE payouts ADD CONSTRAINT payouts_amount_positive CHECK (amount > 0);
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION payouts_immutable() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'payouts cannot be deleted';
+  END IF;
+  IF OLD.reversed_by_payout_id IS NULL AND NEW.reversed_by_payout_id IS NOT NULL
+     AND (to_jsonb(OLD) - 'reversed_by_payout_id') = (to_jsonb(NEW) - 'reversed_by_payout_id') THEN
+    RETURN NEW;
+  END IF;
+  RAISE EXCEPTION 'payouts cannot be edited; record a reversal instead';
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER payouts_no_edit BEFORE UPDATE OR DELETE ON payouts
+  FOR EACH ROW EXECUTE FUNCTION payouts_immutable();

@@ -8,13 +8,12 @@ import { canSeeCost } from '../auth/api';
 import { orderSaveTriggers, type EscalationKind } from '../domain/escalationRules';
 import { d, toMoney } from '../domain/money';
 import { formatOrderNo } from '../domain/numbering';
-import { profitRm, resolveRate } from '../domain/orderMath';
+import { orderProfit } from '../domain/orderMath';
 import { isValidStage } from '../domain/stages';
 import { forbidden, HttpError, notFound } from '../http';
 import { todayKL } from '../time';
 import type { OrderRow } from '../dto/views';
 import { writeAudit } from './audit';
-import { loadRates } from './rates';
 
 const moneyStr = z
   .union([z.string(), z.number()])
@@ -34,10 +33,10 @@ export const createOrderSchema = z.object({
   extraFee: moneyStr.default('0'),
   cost: nonNegMoney.optional(),
   profitShare: nonNegMoney.optional(),
-  fxRate: z.union([z.string(), z.number()]).transform(String).optional(),
   stage: z.number().int().refine(isValidStage).default(0),
   orderDate: isoDate.optional(),
   followUpDate: isoDate.nullable().optional(),
+  balanceDueDate: isoDate.nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
 });
 
@@ -66,14 +65,6 @@ export async function createOrder(db: DB, user: SessionUser, input: z.input<type
       : undefined;
     if (data.productId && !product) throw new HttpError(400, '产品不存在 Unknown product');
 
-    // store the rate used when the order is first saved, so later rate changes don't rewrite history
-    const rates = await loadRates(tx);
-    let fxRate: string | null = null;
-    if (data.currency === 'RMB') {
-      const given = data.fxRate && !isStaff ? data.fxRate : null;
-      fxRate = resolveRate('RMB', { ...rates.ctx(given, orderDate) }).rate.toFixed(4);
-    }
-
     const orderNo = await nextOrderNo(tx, orderDate);
     const [row] = await tx
       .insert(orders)
@@ -89,10 +80,10 @@ export async function createOrder(db: DB, user: SessionUser, input: z.input<type
         extraFee: toMoney(data.extraFee),
         cost: toMoney(data.cost ?? 0),
         profitShare: toMoney(data.profitShare ?? 0),
-        fxRate,
         stage: data.stage,
         orderDate,
         followUpDate: data.followUpDate ?? null,
+        balanceDueDate: data.balanceDueDate ?? null,
         notes: data.notes ?? null,
         source: 'app',
         createdBy: user.id,
@@ -112,7 +103,6 @@ export async function raiseOrderEscalations(tx: DbOrTx, orderId: number, byUserI
   if (!o) return [];
   const product = o.productId ? (await tx.select().from(products).where(eq(products.id, o.productId)).limit(1))[0] : undefined;
   const [s] = await tx.select().from(settings).limit(1);
-  const rates = await loadRates(tx);
   const open = await tx
     .select({ kind: escalations.kind })
     .from(escalations)
@@ -120,8 +110,7 @@ export async function raiseOrderEscalations(tx: DbOrTx, orderId: number, byUserI
   const triggered = orderSaveTriggers({
     order: o,
     product: product ? { status: product.status, approvedPrice: product.approvedPrice, currency: product.currency } : null,
-    rate: rates.ctx(o.fxRate, o.orderDate),
-    staffDiscountLimitRm: s?.staffDiscountLimitRm ?? '200',
+    staffDiscountLimit: o.currency === 'RMB' ? (s?.staffDiscountLimitRmb ?? '400') : (s?.staffDiscountLimitRm ?? '200'),
     openKinds: new Set(open.map((r) => r.kind as EscalationKind)),
   });
   const created = [];
@@ -190,10 +179,10 @@ async function selectOrders(db: DbOrTx, where: SQL | undefined, opts: { limit?: 
       extraFee: orders.extraFee,
       cost: orders.cost,
       profitShare: orders.profitShare,
-      fxRate: orders.fxRate,
       stage: orders.stage,
       orderDate: orders.orderDate,
       followUpDate: orders.followUpDate,
+      balanceDueDate: orders.balanceDueDate,
       notes: orders.notes,
       cancelled: orders.cancelled,
       source: orders.source,
@@ -213,21 +202,16 @@ async function selectOrders(db: DbOrTx, where: SQL | undefined, opts: { limit?: 
   return q;
 }
 
-export async function enrichOrders(db: DbOrTx, rows: Awaited<ReturnType<typeof selectOrders>>): Promise<OrderRow[]> {
-  const rates = await loadRates(db);
+export function enrichOrders(rows: Awaited<ReturnType<typeof selectOrders>>): OrderRow[] {
   return rows.map((r) => {
     const total = d(r.sellPrice).plus(d(r.extraFee));
     const balance = r.cancelled ? d(0) : total.minus(d(r.received));
-    const ctx = rates.ctx(r.fxRate, r.orderDate);
-    const rate = resolveRate(r.currency, ctx);
     return {
       ...r,
       total: total.toFixed(2),
       balance: balance.toFixed(2),
       paid: !r.cancelled && total.greaterThan(0) && balance.lessThanOrEqualTo(0),
-      profitRm: profitRm(r, ctx),
-      rateUsed: rate.rate.toFixed(4),
-      rateSource: rate.source,
+      profit: orderProfit(r),
     };
   });
 }
@@ -262,7 +246,7 @@ export async function listOrders(db: DB, user: SessionUser, input: Record<string
     .leftJoin(staffUser, eq(staffUser.id, orders.staffUserId))
     .leftJoin(agents, eq(agents.id, orders.agentId))
     .where(where)) as [{ n: number }];
-  return { items: await enrichOrders(db, rows), total: n, page: f.page, pageSize: f.pageSize };
+  return { items: enrichOrders(rows), total: n, page: f.page, pageSize: f.pageSize };
 }
 
 export async function getOrder(db: DbOrTx, user: SessionUser, id: number): Promise<OrderRow> {
@@ -270,10 +254,10 @@ export async function getOrder(db: DbOrTx, user: SessionUser, id: number): Promi
   const rows = await selectOrders(db, scope ? and(eq(orders.id, id), scope) : eq(orders.id, id));
   // same answer whether the order is missing or belongs to someone else
   if (!rows[0]) throw notFound();
-  return (await enrichOrders(db, rows))[0]!;
+  return enrichOrders(rows)[0]!;
 }
 
 export async function getOrdersByIds(db: DbOrTx, ids: number[]): Promise<OrderRow[]> {
   if (!ids.length) return [];
-  return enrichOrders(db, await selectOrders(db, inArray(orders.id, ids)));
+  return enrichOrders(await selectOrders(db, inArray(orders.id, ids)));
 }

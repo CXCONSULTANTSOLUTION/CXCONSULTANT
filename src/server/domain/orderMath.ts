@@ -1,6 +1,11 @@
+/**
+ * Order money rules. RM and RMB are never converted or added together:
+ * every figure is in the order's own currency, and totals are kept per currency.
+ */
 import { d, Decimal, type MoneyInput, toMoney } from './money';
 
 export type Currency = 'RM' | 'RMB';
+export const CURRENCIES: readonly Currency[] = ['RM', 'RMB'];
 
 export interface PaymentLike {
   id?: number;
@@ -34,8 +39,7 @@ export function netReceived(payments: PaymentLike[]): Decimal {
     if (p.kind === 'reversal') continue;
     if (p.reversedByPaymentId) continue;
     const a = d(p.amount);
-    if (p.kind === 'refund') sum = sum.minus(a);
-    else sum = sum.plus(a);
+    sum = p.kind === 'refund' ? sum.minus(a) : sum.plus(a);
   }
   return sum;
 }
@@ -52,43 +56,28 @@ export function isPaid(o: Pick<OrderMoney, 'sellPrice' | 'extraFee' | 'cancelled
   return orderTotal(o).greaterThan(0) && orderBalance(o, payments).lessThanOrEqualTo(0);
 }
 
-export interface RateContext {
-  /** rate stored on the order (RMB per 1 RM) */
-  orderRate?: MoneyInput;
-  /** fx_rates[order month] (RMB per 1 RM) */
-  monthRate?: MoneyInput;
-  /** settings.rmb_rate_default (RMB per 1 RM) */
-  defaultRate: MoneyInput;
-}
-
-export type RateSource = 'rm' | 'order' | 'month' | 'default';
-
-/**
- * Rate used to turn an order's currency into RM, expressed as RMB per 1 RM (the sheet's convention).
- * RM orders: 1. RMB orders: the order's own rate, else the month's rate, else the default.
- */
-export function resolveRate(currency: Currency, ctx: RateContext): { rate: Decimal; source: RateSource } {
-  if (currency === 'RM') return { rate: new Decimal(1), source: 'rm' };
-  const valid = (v: MoneyInput) => v !== null && v !== undefined && v !== '' && d(v).greaterThan(0);
-  if (valid(ctx.orderRate)) return { rate: d(ctx.orderRate), source: 'order' };
-  if (valid(ctx.monthRate)) return { rate: d(ctx.monthRate), source: 'month' };
-  if (!valid(ctx.defaultRate)) throw new Error('default RMB rate must be > 0');
-  return { rate: d(ctx.defaultRate), source: 'default' };
-}
-
-/** Convert an amount in the order currency to RM. */
-export function toRm(amount: MoneyInput, currency: Currency, ctx: RateContext): Decimal {
-  const { rate } = resolveRate(currency, ctx);
-  return d(amount).dividedBy(rate);
-}
-
-/** Profit in the order's own currency: total − cost − profit_share. */
-export function profitInCurrency(o: OrderMoney): Decimal {
-  return orderTotal(o).minus(d(o.cost)).minus(d(o.profitShare));
-}
-
-/** Profit (RM) = (total − cost − profit_share) converted to RM, rounded to 2 dp. Cancelled orders: 0. */
-export function profitRm(o: OrderMoney, ctx: RateContext): string {
+/** Profit = total − cost − profit_share, in the order's own currency. Cancelled orders: 0. */
+export function orderProfit(o: OrderMoney): string {
   if (o.cancelled) return '0.00';
-  return toMoney(toRm(profitInCurrency(o), o.currency, ctx));
+  return toMoney(orderTotal(o).minus(d(o.cost)).minus(d(o.profitShare)));
+}
+
+export type CurrencyTotals = Record<Currency, Decimal>;
+
+export function emptyTotals(): CurrencyTotals {
+  return { RM: new Decimal(0), RMB: new Decimal(0) };
+}
+
+/** Sum amounts per currency (never across currencies). */
+export function sumByCurrency<T>(items: T[], currency: (t: T) => Currency, amount: (t: T) => MoneyInput): CurrencyTotals {
+  const t = emptyTotals();
+  for (const it of items) {
+    const c = currency(it);
+    t[c] = t[c].plus(d(amount(it)));
+  }
+  return t;
+}
+
+export function totalsToStrings(t: CurrencyTotals): Record<Currency, string> {
+  return { RM: t.RM.toFixed(2), RMB: t.RMB.toFixed(2) };
 }

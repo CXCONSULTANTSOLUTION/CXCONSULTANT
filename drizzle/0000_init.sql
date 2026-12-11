@@ -1,3 +1,4 @@
+CREATE TYPE "public"."account_kind" AS ENUM('bank', 'ewallet', 'cash', 'other');--> statement-breakpoint
 CREATE TYPE "public"."currency" AS ENUM('RM', 'RMB');--> statement-breakpoint
 CREATE TYPE "public"."escalation_kind" AS ENUM('manual', 'compliance', 'not_offered', 'no_price', 'below_price', 'discount_limit', 'negative_profit', 'refund', 'ai_flag', 'complaint');--> statement-breakpoint
 CREATE TYPE "public"."escalation_status" AS ENUM('open', 'approved', 'rejected', 'approved_with_change', 'call_me');--> statement-breakpoint
@@ -5,8 +6,10 @@ CREATE TYPE "public"."message_direction" AS ENUM('customer', 'staff');--> statem
 CREATE TYPE "public"."order_source" AS ENUM('app', 'import');--> statement-breakpoint
 CREATE TYPE "public"."party_type" AS ENUM('agent', 'supplier');--> statement-breakpoint
 CREATE TYPE "public"."payment_kind" AS ENUM('deposit', 'balance', 'refund', 'reversal');--> statement-breakpoint
+CREATE TYPE "public"."payout_kind" AS ENUM('supplier', 'agent_share', 'expense', 'bonus', 'transfer', 'owner_drawing');--> statement-breakpoint
 CREATE TYPE "public"."product_status" AS ENUM('active', 'compliance_review', 'not_offered');--> statement-breakpoint
 CREATE TYPE "public"."qa_status" AS ENUM('suggested', 'approved', 'rejected');--> statement-breakpoint
+CREATE TYPE "public"."reminder_kind" AS ENUM('collection', 'follow_up', 'pass_expiry', 'supplier_payment', 'agent_payout', 'custom');--> statement-breakpoint
 CREATE TYPE "public"."role" AS ENUM('boss', 'staff', 'finance', 'agent');--> statement-breakpoint
 CREATE TYPE "public"."settlement_status" AS ENUM('open', 'agreed', 'paid');--> statement-breakpoint
 CREATE TYPE "public"."token_purpose" AS ENUM('password_reset', 'telegram_link');--> statement-breakpoint
@@ -90,13 +93,6 @@ CREATE TABLE "files" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE "fx_rates" (
-	"month" char(7) PRIMARY KEY NOT NULL,
-	"rate" numeric(10, 4) NOT NULL,
-	"updated_by" integer,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
-);
---> statement-breakpoint
 CREATE TABLE "import_runs" (
 	"id" integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "import_runs_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
 	"kind" varchar(30) NOT NULL,
@@ -118,6 +114,18 @@ CREATE TABLE "messages" (
 	"sent_text" text,
 	"created_by" integer,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "money_accounts" (
+	"id" integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "money_accounts_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
+	"name" text NOT NULL,
+	"kind" "account_kind" DEFAULT 'bank' NOT NULL,
+	"currency" "currency" DEFAULT 'RM' NOT NULL,
+	"holder" text,
+	"aliases" text[] DEFAULT '{}'::text[] NOT NULL,
+	"opening_balance" numeric(12, 2) DEFAULT '0' NOT NULL,
+	"opening_date" date,
+	"active" boolean DEFAULT true NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "order_documents" (
@@ -142,10 +150,10 @@ CREATE TABLE "orders" (
 	"extra_fee" numeric(12, 2) DEFAULT '0' NOT NULL,
 	"cost" numeric(12, 2) DEFAULT '0' NOT NULL,
 	"profit_share" numeric(12, 2) DEFAULT '0' NOT NULL,
-	"fx_rate" numeric(10, 4),
 	"stage" smallint DEFAULT 0 NOT NULL,
 	"order_date" date NOT NULL,
 	"follow_up_date" date,
+	"balance_due_date" date,
 	"notes" text,
 	"cancelled" boolean DEFAULT false NOT NULL,
 	"source" "order_source" DEFAULT 'app' NOT NULL,
@@ -167,10 +175,33 @@ CREATE TABLE "payments" (
 	"paid_on" date NOT NULL,
 	"receipt_no" varchar(40) NOT NULL,
 	"slip_file_id" integer,
+	"account_id" integer,
 	"reverses_payment_id" integer,
 	"reversed_by_payment_id" integer,
 	"reversal_reason" text,
 	"source" "order_source" DEFAULT 'app' NOT NULL,
+	"created_by" integer,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE "payouts" (
+	"id" integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "payouts_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
+	"kind" "payout_kind" NOT NULL,
+	"account_id" integer,
+	"to_account_id" integer,
+	"currency" "currency" DEFAULT 'RM' NOT NULL,
+	"amount" numeric(12, 2) NOT NULL,
+	"paid_on" date NOT NULL,
+	"supplier_id" integer,
+	"agent_id" integer,
+	"category" text,
+	"period" char(7),
+	"reference" text,
+	"note" text,
+	"slip_file_id" integer,
+	"reverses_payout_id" integer,
+	"reversed_by_payout_id" integer,
+	"reversal_reason" text,
 	"created_by" integer,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
@@ -228,6 +259,26 @@ CREATE TABLE "receipt_counter" (
 	"last_no" integer DEFAULT 0 NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE "reminders" (
+	"id" integer PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "reminders_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 2147483647 START WITH 1 CACHE 1),
+	"kind" "reminder_kind" NOT NULL,
+	"order_id" integer,
+	"customer_id" integer,
+	"supplier_id" integer,
+	"agent_id" integer,
+	"user_id" integer,
+	"due_on" date NOT NULL,
+	"currency" "currency",
+	"amount" numeric(12, 2),
+	"note" text,
+	"last_sent_at" timestamp with time zone,
+	"snoozed_until" date,
+	"done_at" timestamp with time zone,
+	"done_by" integer,
+	"created_by" integer,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE "sessions" (
 	"id" bigserial PRIMARY KEY NOT NULL,
 	"token_hash" char(64) NOT NULL,
@@ -240,14 +291,16 @@ CREATE TABLE "sessions" (
 --> statement-breakpoint
 CREATE TABLE "settings" (
 	"id" smallint PRIMARY KEY DEFAULT 1 NOT NULL,
-	"rmb_rate_default" numeric(10, 4) DEFAULT '1.65' NOT NULL,
 	"staff_discount_limit_rm" numeric(12, 2) DEFAULT '200' NOT NULL,
+	"staff_discount_limit_rmb" numeric(12, 2) DEFAULT '400' NOT NULL,
 	"decision_sla_hours" integer DEFAULT 2 NOT NULL,
 	"office_hours" jsonb DEFAULT '{"days":[1,2,3,4,5,6],"start":"09:00","end":"18:00"}'::jsonb NOT NULL,
 	"daily_summary_time" varchar(5) DEFAULT '20:00' NOT NULL,
 	"ai_daily_cap_per_user" integer DEFAULT 200 NOT NULL,
 	"ai_rules" jsonb DEFAULT '[]'::jsonb NOT NULL,
-	"receipt_header" text DEFAULT 'CX Solutions' NOT NULL
+	"receipt_header" text DEFAULT 'CX Solutions' NOT NULL,
+	"bonus_pool_percent" numeric(5, 2) DEFAULT '10' NOT NULL,
+	"expense_categories" jsonb DEFAULT '["工资 Salaries","租金 Rent","交通 Transport","广告 Ads","手续费 Bank fees","罚款代付 Fines paid","其他 Other"]'::jsonb NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "settlements" (
@@ -300,8 +353,17 @@ ALTER TABLE "orders" ADD CONSTRAINT "orders_staff_user_id_users_id_fk" FOREIGN K
 ALTER TABLE "orders" ADD CONSTRAINT "orders_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "orders" ADD CONSTRAINT "orders_supplier_id_suppliers_id_fk" FOREIGN KEY ("supplier_id") REFERENCES "public"."suppliers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "payments" ADD CONSTRAINT "payments_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "payouts" ADD CONSTRAINT "payouts_account_id_money_accounts_id_fk" FOREIGN KEY ("account_id") REFERENCES "public"."money_accounts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "payouts" ADD CONSTRAINT "payouts_to_account_id_money_accounts_id_fk" FOREIGN KEY ("to_account_id") REFERENCES "public"."money_accounts"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "payouts" ADD CONSTRAINT "payouts_supplier_id_suppliers_id_fk" FOREIGN KEY ("supplier_id") REFERENCES "public"."suppliers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "payouts" ADD CONSTRAINT "payouts_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "price_history" ADD CONSTRAINT "price_history_product_id_products_id_fk" FOREIGN KEY ("product_id") REFERENCES "public"."products"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "qa" ADD CONSTRAINT "qa_product_id_products_id_fk" FOREIGN KEY ("product_id") REFERENCES "public"."products"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reminders" ADD CONSTRAINT "reminders_order_id_orders_id_fk" FOREIGN KEY ("order_id") REFERENCES "public"."orders"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reminders" ADD CONSTRAINT "reminders_customer_id_customers_id_fk" FOREIGN KEY ("customer_id") REFERENCES "public"."customers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reminders" ADD CONSTRAINT "reminders_supplier_id_suppliers_id_fk" FOREIGN KEY ("supplier_id") REFERENCES "public"."suppliers"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reminders" ADD CONSTRAINT "reminders_agent_id_agents_id_fk" FOREIGN KEY ("agent_id") REFERENCES "public"."agents"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "reminders" ADD CONSTRAINT "reminders_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "sessions" ADD CONSTRAINT "sessions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "agents_name_uq" ON "agents" USING btree ("name");--> statement-breakpoint
 CREATE INDEX "ai_usage_user_at_idx" ON "ai_usage" USING btree ("user_id","at");--> statement-breakpoint
@@ -315,6 +377,7 @@ CREATE INDEX "escalations_status_idx" ON "escalations" USING btree ("status");--
 CREATE UNIQUE INDEX "escalations_open_uq" ON "escalations" USING btree ("order_id","kind") WHERE "escalations"."status" = 'open' and "escalations"."order_id" is not null;--> statement-breakpoint
 CREATE INDEX "messages_order_idx" ON "messages" USING btree ("order_id");--> statement-breakpoint
 CREATE INDEX "messages_customer_idx" ON "messages" USING btree ("customer_id");--> statement-breakpoint
+CREATE UNIQUE INDEX "money_accounts_name_uq" ON "money_accounts" USING btree ("name");--> statement-breakpoint
 CREATE INDEX "order_documents_order_idx" ON "order_documents" USING btree ("order_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "orders_order_no_uq" ON "orders" USING btree ("order_no");--> statement-breakpoint
 CREATE UNIQUE INDEX "orders_import_key_uq" ON "orders" USING btree ("import_key");--> statement-breakpoint
@@ -323,9 +386,14 @@ CREATE INDEX "orders_customer_idx" ON "orders" USING btree ("customer_id");--> s
 CREATE INDEX "orders_date_idx" ON "orders" USING btree ("order_date");--> statement-breakpoint
 CREATE INDEX "orders_stage_idx" ON "orders" USING btree ("stage");--> statement-breakpoint
 CREATE INDEX "orders_agent_idx" ON "orders" USING btree ("agent_id");--> statement-breakpoint
+CREATE INDEX "orders_balance_due_idx" ON "orders" USING btree ("balance_due_date");--> statement-breakpoint
 CREATE UNIQUE INDEX "payments_receipt_no_uq" ON "payments" USING btree ("receipt_no");--> statement-breakpoint
 CREATE INDEX "payments_order_idx" ON "payments" USING btree ("order_id");--> statement-breakpoint
+CREATE INDEX "payouts_paid_on_idx" ON "payouts" USING btree ("paid_on");--> statement-breakpoint
+CREATE INDEX "payouts_kind_idx" ON "payouts" USING btree ("kind");--> statement-breakpoint
 CREATE UNIQUE INDEX "products_name_uq" ON "products" USING btree ("name");--> statement-breakpoint
+CREATE INDEX "reminders_due_idx" ON "reminders" USING btree ("due_on");--> statement-breakpoint
+CREATE INDEX "reminders_user_idx" ON "reminders" USING btree ("user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "sessions_token_uq" ON "sessions" USING btree ("token_hash");--> statement-breakpoint
 CREATE INDEX "sessions_user_idx" ON "sessions" USING btree ("user_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "suppliers_name_uq" ON "suppliers" USING btree ("name");--> statement-breakpoint

@@ -1,5 +1,5 @@
 import { d, type MoneyInput } from './money';
-import { profitRm, toRm, type OrderMoney, type RateContext } from './orderMath';
+import { orderProfit, type OrderMoney } from './orderMath';
 
 export type EscalationKind =
   | 'manual'
@@ -16,8 +16,8 @@ export type EscalationKind =
 export interface TriggerInput {
   order: OrderMoney;
   product: { status: 'active' | 'compliance_review' | 'not_offered'; approvedPrice: MoneyInput | null; currency: 'RM' | 'RMB' } | null;
-  rate: RateContext;
-  staffDiscountLimitRm: MoneyInput;
+  /** staff discount limit in the order's own currency (settings has one for RM and one for RMB) */
+  staffDiscountLimit: MoneyInput;
   /** kinds that already have an OPEN escalation for this order (never duplicated) */
   openKinds: ReadonlySet<EscalationKind>;
 }
@@ -31,7 +31,7 @@ export interface TriggeredEscalation {
 
 /** Automatic escalations raised when an order is saved (section 5 of the brief). */
 export function orderSaveTriggers(input: TriggerInput): TriggeredEscalation[] {
-  const { order, product, rate, openKinds } = input;
+  const { order, product, openKinds } = input;
   const out: TriggeredEscalation[] = [];
   const add = (e: TriggeredEscalation) => {
     if (!openKinds.has(e.kind) && !out.some((x) => x.kind === e.kind)) out.push(e);
@@ -50,12 +50,12 @@ export function orderSaveTriggers(input: TriggerInput): TriggeredEscalation[] {
       add({ kind: 'no_price', reason: '产品没有批准价格 Product has no approved price', ask: `批准售价 ${d(order.sellPrice).toFixed(2)}？`, amount: d(order.sellPrice).toFixed(2) });
     } else {
       const diff = d(product.approvedPrice).minus(d(order.sellPrice));
-      if (diff.greaterThan(0)) {
-        const diffRm = toRm(diff, order.currency, rate);
-        if (diffRm.greaterThan(d(input.staffDiscountLimitRm))) {
+      // a product priced in another currency is never compared by conversion
+      if (product.currency === order.currency && diff.greaterThan(0)) {
+        if (diff.greaterThan(d(input.staffDiscountLimit))) {
           add({
             kind: 'discount_limit',
-            reason: `售价低于批准价 ${diff.toFixed(2)} ${order.currency}（约 RM ${diffRm.toFixed(2)}），超过员工折扣上限`,
+            reason: `售价低于批准价 ${order.currency} ${diff.toFixed(2)}，超过员工折扣上限 ${order.currency} ${d(input.staffDiscountLimit).toFixed(2)}`,
             ask: '批准这个折扣？Approve this discount?',
             amount: d(order.sellPrice).toFixed(2),
           });
@@ -64,8 +64,9 @@ export function orderSaveTriggers(input: TriggerInput): TriggeredEscalation[] {
     }
   }
 
-  if (d(profitRm(order, rate)).lessThan(0)) {
-    add({ kind: 'negative_profit', reason: `利润为负 Negative profit: RM ${profitRm(order, rate)}`, ask: '按这个价格继续？Proceed at this price?' });
+  const profit = orderProfit(order);
+  if (d(profit).lessThan(0)) {
+    add({ kind: 'negative_profit', reason: `利润为负 Negative profit: ${order.currency} ${profit}`, ask: '按这个价格继续？Proceed at this price?' });
   }
   return out;
 }

@@ -58,6 +58,9 @@ export const escalationStatusEnum = pgEnum('escalation_status', [
 export const partyTypeEnum = pgEnum('party_type', ['agent', 'supplier']);
 export const settlementStatusEnum = pgEnum('settlement_status', ['open', 'agreed', 'paid']);
 export const tokenPurposeEnum = pgEnum('token_purpose', ['password_reset', 'telegram_link']);
+export const accountKindEnum = pgEnum('account_kind', ['bank', 'ewallet', 'cash', 'other']);
+export const reminderKindEnum = pgEnum('reminder_kind', ['collection', 'follow_up', 'pass_expiry', 'supplier_payment', 'agent_payout', 'custom']);
+export const payoutKindEnum = pgEnum('payout_kind', ['supplier', 'agent_share', 'expense', 'bonus', 'transfer', 'owner_drawing']);
 
 export const files = pgTable('files', {
   id: bigserial('id', { mode: 'number' }).primaryKey(),
@@ -230,11 +233,11 @@ export const orders = pgTable(
     extraFee: money('extra_fee').notNull().default('0'),
     cost: money('cost').notNull().default('0'),
     profitShare: money('profit_share').notNull().default('0'),
-    /** RMB per 1 RM (same convention as the old sheet, e.g. 1.65). Null for RM orders. */
-    fxRate: numeric('fx_rate', { precision: 10, scale: 4 }),
     stage: smallint('stage').notNull().default(0),
     orderDate: date('order_date').notNull(),
     followUpDate: date('follow_up_date'),
+    /** when the remaining balance should be collected (drives collection reminders) */
+    balanceDueDate: date('balance_due_date'),
     notes: text('notes'),
     cancelled: boolean('cancelled').notNull().default(false),
     source: orderSourceEnum('source').notNull().default('app'),
@@ -253,6 +256,7 @@ export const orders = pgTable(
     index('orders_date_idx').on(t.orderDate),
     index('orders_stage_idx').on(t.stage),
     index('orders_agent_idx').on(t.agentId),
+    index('orders_balance_due_idx').on(t.balanceDueDate),
   ],
 );
 
@@ -285,6 +289,8 @@ export const payments = pgTable(
     paidOn: date('paid_on').notNull(),
     receiptNo: varchar('receipt_no', { length: 40 }).notNull(),
     slipFileId: integer('slip_file_id'),
+    /** money account the customer paid into (bank / Alipay / WeChat / cash) */
+    accountId: integer('account_id'),
     reversesPaymentId: integer('reverses_payment_id'),
     reversedByPaymentId: integer('reversed_by_payment_id'),
     reversalReason: text('reversal_reason'),
@@ -360,8 +366,9 @@ export const escalations = pgTable(
 
 export const settings = pgTable('settings', {
   id: smallint('id').primaryKey().default(1),
-  rmbRateDefault: numeric('rmb_rate_default', { precision: 10, scale: 4 }).notNull().default('1.65'),
+  /** RM and RMB are never converted or added together; each currency has its own limit */
   staffDiscountLimitRm: money('staff_discount_limit_rm').notNull().default('200'),
+  staffDiscountLimitRmb: money('staff_discount_limit_rmb').notNull().default('400'),
   decisionSlaHours: integer('decision_sla_hours').notNull().default(2),
   officeHours: jsonb('office_hours')
     .$type<{ days: number[]; start: string; end: string }>()
@@ -371,14 +378,11 @@ export const settings = pgTable('settings', {
   aiDailyCapPerUser: integer('ai_daily_cap_per_user').notNull().default(200),
   aiRules: jsonb('ai_rules').$type<{ id: string; rule: string; standard: string }[]>().notNull().default([]),
   receiptHeader: text('receipt_header').notNull().default('CX Solutions'),
-});
-
-export const fxRates = pgTable('fx_rates', {
-  month: char('month', { length: 7 }).primaryKey(),
-  /** RMB per 1 RM */
-  rate: numeric('rate', { precision: 10, scale: 4 }).notNull(),
-  updatedBy: integer('updated_by'),
-  updatedAt: ts('updated_at').notNull().defaultNow(),
+  bonusPoolPercent: numeric('bonus_pool_percent', { precision: 5, scale: 2 }).notNull().default('10'),
+  expenseCategories: jsonb('expense_categories')
+    .$type<string[]>()
+    .notNull()
+    .default(['工资 Salaries', '租金 Rent', '交通 Transport', '广告 Ads', '手续费 Bank fees', '罚款代付 Fines paid', '其他 Other']),
 });
 
 export const settlements = pgTable(
@@ -440,3 +444,82 @@ export const receiptCounter = pgTable('receipt_counter', {
   id: smallint('id').primaryKey().default(1),
   lastNo: integer('last_no').notNull().default(0),
 });
+
+/** Where money sits: company bank accounts, Alipay/WeChat wallets (including personal ones used for the business), cash. */
+export const moneyAccounts = pgTable(
+  'money_accounts',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    name: text('name').notNull(),
+    kind: accountKindEnum('kind').notNull().default('bank'),
+    currency: currencyEnum('currency').notNull().default('RM'),
+    holder: text('holder'),
+    aliases: text('aliases')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    openingBalance: money('opening_balance').notNull().default('0'),
+    openingDate: date('opening_date'),
+    active: boolean('active').notNull().default(true),
+  },
+  (t) => [uniqueIndex('money_accounts_name_uq').on(t.name)],
+);
+
+/**
+ * Money out: supplier payments, agent profit-share payouts, running costs, bonus pool,
+ * transfers between accounts and owner drawings. Never edited or deleted; corrected by reversal.
+ */
+export const payouts = pgTable(
+  'payouts',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    kind: payoutKindEnum('kind').notNull(),
+    accountId: integer('account_id').references(() => moneyAccounts.id),
+    toAccountId: integer('to_account_id').references(() => moneyAccounts.id),
+    currency: currencyEnum('currency').notNull().default('RM'),
+    amount: money('amount').notNull(),
+    paidOn: date('paid_on').notNull(),
+    supplierId: integer('supplier_id').references(() => suppliers.id),
+    agentId: integer('agent_id').references(() => agents.id),
+    category: text('category'),
+    period: char('period', { length: 7 }),
+    reference: text('reference'),
+    note: text('note'),
+    slipFileId: integer('slip_file_id'),
+    reversesPayoutId: integer('reverses_payout_id'),
+    reversedByPayoutId: integer('reversed_by_payout_id'),
+    reversalReason: text('reversal_reason'),
+    createdBy: integer('created_by'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('payouts_paid_on_idx').on(t.paidOn), index('payouts_kind_idx').on(t.kind)],
+);
+
+/**
+ * Reminders: payment collection, follow-ups, visa expiry, supplier/agent payments and custom ones.
+ * Collection and follow-up reminders are also derived live from orders; rows here are the
+ * explicit ones (set by a user or by a scheduled job) and record when they were sent / done.
+ */
+export const reminders = pgTable(
+  'reminders',
+  {
+    id: integer('id').primaryKey().generatedAlwaysAsIdentity(),
+    kind: reminderKindEnum('kind').notNull(),
+    orderId: integer('order_id').references(() => orders.id),
+    customerId: integer('customer_id').references(() => customers.id),
+    supplierId: integer('supplier_id').references(() => suppliers.id),
+    agentId: integer('agent_id').references(() => agents.id),
+    userId: integer('user_id').references(() => users.id),
+    dueOn: date('due_on').notNull(),
+    currency: currencyEnum('currency'),
+    amount: money('amount'),
+    note: text('note'),
+    lastSentAt: ts('last_sent_at'),
+    snoozedUntil: date('snoozed_until'),
+    doneAt: ts('done_at'),
+    doneBy: integer('done_by'),
+    createdBy: integer('created_by'),
+    createdAt: ts('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('reminders_due_idx').on(t.dueOn), index('reminders_user_idx').on(t.userId)],
+);

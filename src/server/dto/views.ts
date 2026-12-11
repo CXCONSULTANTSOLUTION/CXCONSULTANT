@@ -22,10 +22,10 @@ export interface OrderRow {
   extraFee: string;
   cost: string;
   profitShare: string;
-  fxRate: string | null;
   stage: number;
   orderDate: string;
   followUpDate: string | null;
+  balanceDueDate: string | null;
   notes: string | null;
   cancelled: boolean;
   source: 'app' | 'import';
@@ -33,9 +33,8 @@ export interface OrderRow {
   received: string;
   balance: string;
   paid: boolean;
-  profitRm: string;
-  rateUsed: string;
-  rateSource: string;
+  /** total − cost − profit share, in the order's own currency */
+  profit: string;
 }
 
 export function orderView(o: OrderRow, role: Role) {
@@ -59,12 +58,13 @@ export function orderView(o: OrderRow, role: Role) {
     stageLabel: stageLabel(o.stage),
     orderDate: o.orderDate,
     followUpDate: o.followUpDate,
+    balanceDueDate: o.balanceDueDate,
     notes: o.notes,
     cancelled: o.cancelled,
     source: o.source,
   };
   if (role === 'boss' || role === 'finance') {
-    return { ...base, cost: o.cost, profitShare: o.profitShare, fxRate: o.fxRate, rateUsed: o.rateUsed, rateSource: o.rateSource, profitRm: o.profitRm };
+    return { ...base, cost: o.cost, profitShare: o.profitShare, profit: o.profit };
   }
   return base;
 }
@@ -104,4 +104,4 @@ export function productView(p: ProductRow, role: Role) {
 }
 
 /** Keys that must never appear in any staff response (used by tests). */
-export const STAFF_FORBIDDEN_KEYS = ['cost', 'profitShare', 'profit_share', 'profitRm', 'fxRate', 'rateUsed', 'referenceCost', 'reference_cost', 'margin'];
+export const STAFF_FORBIDDEN_KEYS = ['cost', 'profitShare', 'profit_share', 'profit', 'referenceCost', 'reference_cost', 'margin'];
