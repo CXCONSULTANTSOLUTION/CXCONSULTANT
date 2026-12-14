@@ -329,6 +329,10 @@ export const qa = pgTable('qa', {
   timesSeen: integer('times_seen').notNull().default(1),
   proven: boolean('proven').notNull().default(false),
   embedding: real('embedding').array(),
+  /** mentions a price, fee or discount: only the Boss can make it live (decision 15) */
+  hasPrice: boolean('has_price').notNull().default(false),
+  /** the approved entry this one replaces once approved */
+  replacesQaId: integer('replaces_qa_id'),
   createdFromMessageId: integer('created_from_message_id'),
   createdBy: integer('created_by'),
   decidedBy: integer('decided_by'),
@@ -429,6 +433,13 @@ export const aiUsage = pgTable(
   },
   (t) => [index('ai_usage_user_at_idx').on(t.userId, t.at)],
 );
+
+/** Scheduled jobs: when each last ran (daily summary, staff digest), so a job runs once a day. */
+export const jobRuns = pgTable('job_runs', {
+  name: varchar('name', { length: 50 }).primaryKey(),
+  lastRunOn: date('last_run_on'),
+  lastRunAt: ts('last_run_at'),
+});
 
 export const importRuns = pgTable('import_runs', {
   id: integer('id').primaryKey().generatedAlwaysAsIdentity(),

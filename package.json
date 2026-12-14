@@ -18,7 +18,8 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
-    "test:e2e": "playwright test --trace off"
+    "test:e2e": "playwright test --trace off",
+    "cron": "tsx scripts/cron-tick.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "2.2.2",

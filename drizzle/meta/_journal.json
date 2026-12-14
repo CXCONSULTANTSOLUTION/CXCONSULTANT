@@ -15,6 +15,13 @@
       "when": 1796963749249,
       "tag": "0001_integrity",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797212693057,
+      "tag": "0002_phase4_ai",
+      "breakpoints": true
     }
   ]
 }

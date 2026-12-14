@@ -1,0 +1,34 @@
+import { eq } from 'drizzle-orm';
+import { requirePageUser } from '@/server/auth/page';
+import { getDb } from '@/server/db/client';
+import { users } from '@/server/db/schema';
+import { TelegramLink, ToneForm, WebhookSetup } from '@/components/MySettings';
+
+export const dynamic = 'force-dynamic';
+
+export default async function MePage() {
+  const user = await requirePageUser();
+  const [me] = await getDb().select({ chat: users.telegramChatId, tone: users.toneSignoff }).from(users).where(eq(users.id, user.id)).limit(1);
+  const configured = !!process.env.TELEGRAM_BOT_TOKEN && !!process.env.TELEGRAM_BOT_USERNAME;
+  return (
+    <>
+      <h1>我的设置 My settings · {user.name}</h1>
+      <h2>Telegram 通知 Notifications</h2>
+      <div className="card">
+        <p className="muted">
+          {user.role === 'boss'
+            ? '连接后：新上报会发给你，可以直接按「批准/拒绝」；每天晚上收到总结（今天收款、还欠多少、待决定）。Linked: new escalations with Approve/Reject buttons, and a daily summary.'
+            : '连接后：老板的决定、每天早上要收的款和要跟进的客户会发给你。Linked: the Boss’s decisions and your morning to-do list.'}
+        </p>
+        {configured ? <TelegramLink linked={!!me?.chat} /> : <p className="warn">Telegram 还没设置：老板要先在 Railway 加 TELEGRAM_BOT_TOKEN 和 TELEGRAM_BOT_USERNAME。Telegram is not set up yet.</p>}
+        {user.role === 'boss' && configured && <p style={{ marginTop: 10 }}>第一次设置或换了网址后按一次 Press once after first setup: <WebhookSetup /></p>}
+      </div>
+      {user.role !== 'finance' && (
+        <>
+          <h2>AI 回复的语气 AI reply style</h2>
+          <div className="card"><ToneForm value={me?.tone ?? null} /></div>
+        </>
+      )}
+    </>
+  );
+}

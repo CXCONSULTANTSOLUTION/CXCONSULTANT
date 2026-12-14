@@ -7,6 +7,7 @@ import { getOrder } from '@/server/services/orders';
 import { listPaymentsForOrder } from '@/server/services/payments';
 import { money } from '@/components/fmt';
 import { EditOrderForm, PaymentForm, ReverseButton } from '@/components/OrderActions';
+import { EscalateForm } from '@/components/EscalationActions';
 import { listAccounts } from '@/server/services/money';
 import { todayKL } from '@/server/time';
 import Link from 'next/link';
@@ -44,8 +45,10 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           {seesCost && <div className="muted">成本 Cost {money(o.currency, o.cost)} · 分成 Share {money(o.currency, o.profitShare)} · 利润 <b className={Number(o.profit) < 0 ? 'out' : ''}>{money(o.currency, o.profit)}</b></div>}
         </div>
       </div>
+      {canEdit && <p><Link className="btn" href={`/assistant?order=${o.id}`}>💬 AI 帮我回这个客户 AI reply for this customer</Link></p>}
       {canEdit && <><h2>更新订单 Update order</h2><div className="card"><EditOrderForm order={formOrder} isBoss={isBoss} /></div></>}
       {canEdit && <><h2>收款 Record a payment</h2><div className="card"><PaymentForm order={formOrder} accounts={accounts} isBoss={isBoss} today={todayKL()} /></div></>}
+      {canEdit && <><h2>上报老板 Ask the Boss</h2><div className="card"><EscalateForm orderId={o.id} currency={o.currency} /></div></>}
       <h2>收款记录 Payments</h2>
       <div className="tablewrap"><table>
         <thead><tr><th>收据 Receipt</th><th>日期 Date</th><th>类型 Kind</th><th>方式 Method</th><th className="num">金额 Amount</th><th /></tr></thead>

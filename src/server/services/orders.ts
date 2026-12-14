@@ -55,7 +55,7 @@ export async function createOrder(db: DB, user: SessionUser, input: z.input<type
   const staffUserId = isStaff ? user.id : (data.staffUserId ?? null);
   const orderDate = data.orderDate ?? todayKL();
 
-  return db.transaction(async (tx) => {
+  const order = await db.transaction(async (tx) => {
     const [cust] = await tx.select({ id: customers.id, owner: customers.ownerUserId }).from(customers).where(eq(customers.id, data.customerId)).limit(1);
     if (!cust) throw new HttpError(400, '客户不存在 Unknown customer');
     if (isStaff && cust.owner !== null && cust.owner !== user.id) throw forbidden();
@@ -92,9 +92,18 @@ export async function createOrder(db: DB, user: SessionUser, input: z.input<type
       .returning();
     const order = row!;
     await writeAudit(tx, { userId: user.id, entity: 'order', entityId: order.id, action: 'create', after: order, requestId });
-    await raiseOrderEscalations(tx, order.id, user.id, requestId);
-    return order;
+    const raised = await raiseOrderEscalations(tx, order.id, user.id, requestId);
+    return Object.assign(order, { raisedEscalationIds: raised.map((e) => e.id) });
   });
+  await notifyRaised(db, order.raisedEscalationIds);
+  return order;
+}
+
+/** Telegram the Boss about escalations raised by a save (after the transaction has committed). */
+async function notifyRaised(db: DB, ids: number[]) {
+  if (!ids.length) return;
+  const { notifyBossOfEscalations } = await import('./escalations');
+  await notifyBossOfEscalations(db, ids);
 }
 
 /** Automatic escalations on order save; never duplicates an open one of the same kind. */
@@ -288,7 +297,7 @@ export async function updateOrder(db: DB, user: SessionUser, id: number, input: 
   const data = updateOrderSchema.parse(input);
   if (user.role === 'finance' || user.role === 'agent') throw forbidden();
   if (user.role !== 'boss' && BOSS_ONLY_FIELDS.some((k) => data[k] !== undefined)) throw forbidden();
-  return db.transaction(async (tx) => {
+  const updated = await db.transaction(async (tx) => {
     const scope = orderScope(user);
     const [before] = await tx.select().from(orders).where(scope ? and(eq(orders.id, id), scope) : eq(orders.id, id)).for('update').limit(1);
     if (!before) throw notFound();
@@ -303,9 +312,11 @@ export async function updateOrder(db: DB, user: SessionUser, id: number, input: 
     }
     const [after] = await tx.update(orders).set(set).where(eq(orders.id, id)).returning();
     await writeAudit(tx, { userId: user.id, entity: 'order', entityId: id, action: 'update', before, after, requestId });
-    await raiseOrderEscalations(tx, id, user.id, requestId);
-    return after!;
+    const raised = await raiseOrderEscalations(tx, id, user.id, requestId);
+    return Object.assign(after!, { raisedEscalationIds: raised.map((e) => e.id) });
   });
+  await notifyRaised(db, updated.raisedEscalationIds);
+  return updated;
 }
 
 /** Staff and Boss create customers. Only the last 4 passport characters are ever stored. */

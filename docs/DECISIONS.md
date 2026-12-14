@@ -19,6 +19,14 @@
 | 14 | The AI should ask "save to knowledge base?" instead of a save button. | Phase 4: when a chat contains a new or changed fact, the AI shows a confirm card (Save / Edit / No), with the old entry beside the new one when they conflict. It stays quiet for tone or typo edits, one-off customer details, personal data, and cost or profit figures. |
 | 15 | Pricing: only the Boss can approve. | Phase 4: any entry with a price, fee or discount goes to the Boss's approval queue, even when staff confirm the card. Only a Boss save makes it live. This is checked on the server. Non-price facts (documents, steps, processing times) that staff confirm go live straight away and are logged; the Boss can undo them. |
 
+## Phase 4 build notes
+- The AI only drafts. Staff copy the reply into WeChat/WhatsApp themselves; the app never logs into or automates any chat account.
+- What the AI receives: approved prices (products under compliance review, not offered or unpriced are marked "do not quote"), the 20 most relevant approved Q&A, the order's product and stage, and this customer's last 20 messages. Phone, passport and IC numbers and the customer's name are removed first. It never receives cost, agent share, profit or other customers' data (tested).
+- The AI asks "save to knowledge base?" only when staff changed its draft in substance, or when the Boss answers an escalation in words. An unchanged draft came from saved facts, so there is nothing new to keep.
+- "Tan Ah Kow paid" is read by fixed rules, not by the AI, so the same words always do the same thing. It shows a confirm card listing only orders the person can see. 元 and 块 don't set the currency, because Malaysians use them for ringgit too.
+- Telegram Approve/Reject buttons work only from a chat linked to a Boss account. Changing a price or amount opens the app.
+- Escalations become overdue after `decision_sla_hours` (2) of office hours (Mon–Sat 09:00–18:00). They are re-sent to the Boss once per period.
+
 ## Accounting rules found in the data
 - **Adj Cost** in CX_2026 is a deduction from what the customer pays (the sheet's BALANCE = J+K−L−N), not extra cost.
 - **Extra Fee** is a pass-through charged to the customer (e.g. PTKS fines). It counts in the total and in profit, so those orders no longer show false losses.

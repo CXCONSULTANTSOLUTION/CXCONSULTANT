@@ -32,3 +32,21 @@ Use your username and password. The first time, you must change your password (a
   - Boss: record the payment (it appears in Money out), mark the statement agreed, or mark it "settled outside the app".
   - "Close history before…" marks every older open month as settled outside the app in one step. Use it for months the old sheets never recorded payments for.
 - **导出 Export**: Excel or CSV for orders, payments in, money out, P&L and settlements, for any date range. Staff can export only their own orders, without cost or profit. Every export is logged.
+
+## AI 回复、上报、知识库、Telegram (Phase 4)
+
+### 员工 Staff
+- **💬 AI 回复**：左边选客户（或「新客户」），在订单下拉选订单。把客户在微信/WhatsApp 说的话贴进来（也可以按 📎 加截图），按「帮我回」。
+- AI 写的是**草稿**（黄色框），改好后按「📋 复制并保存」，再去微信/WhatsApp 粘贴发送。系统不会自己登录或发送任何微信/WhatsApp。
+- 草稿下面的按钮：「阶段 → 06 资料收集」「3 天后跟进」，按一下就更新订单。
+- 客户问「能不能保证批」这类问题，AI 会直接礼貌回答，**不用**上报。只有：没有价格、要折扣、要退款、投诉、AI 不知道答案，才会自动上报老板。
+- **要存进知识库吗？** 你改了 AI 的回复以后，AI 会问要不要存。按「保存」：普通资料（文件、步骤、时间）马上生效；**有价格、费用、折扣的要老板批准**。
+- **⚡ 告诉 AI**：打「Tan Ah Kow paid」或「陈大文 已付 RM 500」→ 出现确认卡，选订单和账户，按「确认」才会记录收款、开收据；全部付清的订单自动变成已付清。收款不能修改，记错了请老板冲销。
+- **上报老板**：订单页最下面「上报老板」，可以问问题或申请退款（员工不能自己退款）。「上报」页面看老板的决定。
+- **我的设置 ⚙**：连接 Telegram（老板的决定、每天早上 9 点的收款和跟进提醒会发给你）；写你的语气和落款，AI 会照着写。
+
+### 老板 Boss
+- **待决定**：最老的在上面，红框是超时（按办公时间算，默认 2 小时）。批准 / 改后批准（填新价格或金额）/ 拒绝 / 打给我。决定会自动执行：批准价格会更新产品价格；退款会开退款收据；合规/暂停服务被拒绝会取消订单。
+- 你写了回复文字的话，AI 会问「要把你的回答存进知识库吗？」，按保存就全员生效。
+- **Telegram**：新上报会发到你的 Telegram，可以直接按「✅ 批准 / ❌ 拒绝」；要改价请按「打开」到系统里改。每天晚上收到总结：今天收款（RM、RMB 分开）、客户还欠、待决定、新亏本单、待批价格。
+- **知识库**：「待批」是员工建议的含价格条目（按出现次数排序），可以批准、改后批准、拒绝。「已批准」里写着「员工直接加入」的，可以按「撤销」，被替换的旧答案会自动恢复。页底有每人的 AI 用量。

@@ -6,6 +6,7 @@ import { orders } from '@/server/db/schema';
 import { moneyFlow, owedByCurrency } from '@/server/services/money';
 import { reviewCounts } from '@/server/services/reports';
 import { listReminders } from '@/server/services/reminders';
+import { listEscalations } from '@/server/services/escalations';
 import { todayKL } from '@/server/time';
 import { money } from '@/components/fmt';
 
@@ -27,6 +28,7 @@ export default async function Dashboard() {
   const review = seesMoney ? await reviewCounts(db, user) : [];
   const rem = await listReminders(db, user);
   const coll = rem.filter((r) => r.kind === 'collection');
+  const esc = user.role === 'boss' || user.role === 'staff' ? await listEscalations(db, user, { status: 'open' }) : [];
 
   return (
     <>
@@ -71,6 +73,13 @@ export default async function Dashboard() {
           <div className="value">{coll.length} / {due?.n ?? 0}</div>
           <div className="label"><span className="out">{rem.filter((r) => r.overdue).length} 已过期 overdue</span> · {rem.filter((r) => r.kind === 'pass_expiry').length} 准证快到期 passes expiring</div>
         </Link>
+        {(user.role === 'boss' || user.role === 'staff') && (
+          <Link href="/escalations" className="card stat" style={{ color: 'inherit' }}>
+            <div className="label">{user.role === 'boss' ? '待你决定 Waiting for your decision' : '等老板决定 Waiting for the Boss'}</div>
+            <div className={`value ${esc.some((e) => e.overdue) ? 'out' : ''}`}>{esc.length}</div>
+            <div className="label">{esc.filter((e) => e.overdue).length} 超时 overdue</div>
+          </Link>
+        )}
       </div>
       <p><Link href="/orders?paid=unpaid">未付清订单 Unpaid orders →</Link></p>
       {seesMoney && (
