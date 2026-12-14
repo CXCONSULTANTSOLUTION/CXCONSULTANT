@@ -16,6 +16,8 @@
 
 | 12 | Bonus pool is worked out per currency. | P&L: bonus % × gross profit separately for RM and RMB. The old system's 4,431 mixed RM 39,335 and RMB 4,970. |
 | 13 | Past months' agent and supplier payments were never recorded. | Settlements: the Boss can close history before a month as "settled outside the app". This makes no money-out record and doesn't change the P&L. |
+| 14 | The AI should ask "save to knowledge base?" instead of a save button. | Phase 4: when a chat contains a new or changed fact, the AI shows a confirm card (Save / Edit / No), with the old entry beside the new one when they conflict. It stays quiet for tone or typo edits, one-off customer details, personal data, and cost or profit figures. |
+| 15 | Pricing: only the Boss can approve. | Phase 4: any entry with a price, fee or discount goes to the Boss's approval queue, even when staff confirm the card. Only a Boss save makes it live. This is checked on the server. Non-price facts (documents, steps, processing times) that staff confirm go live straight away and are logged; the Boss can undo them. |
 
 ## Accounting rules found in the data
 - **Adj Cost** in CX_2026 is a deduction from what the customer pays (the sheet's BALANCE = J+K−L−N), not extra cost.
