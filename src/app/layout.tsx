@@ -17,10 +17,13 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Link href="/" className="brand">CX Solutions</Link>
             <Link href="/">首页 Dashboard</Link>
             {seesMoney && <Link href="/money">资金流水 Money</Link>}
+            {seesMoney && <Link href="/pnl">损益 P&amp;L</Link>}
+            {seesMoney && <Link href="/settlements">结算 Settlements</Link>}
             <Link href="/orders">订单 Orders</Link>
             <Link href="/reminders">提醒 Reminders</Link>
             <Link href="/customers">客户 Customers</Link>
             <Link href="/products">产品 Products</Link>
+            <Link href="/exports">导出 Export</Link>
             {seesMoney && <Link href="/review">导入核对 Import review</Link>}
             {user.role === 'boss' && <Link href="/users">账号 Users</Link>}
             <span className="spacer" />

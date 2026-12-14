@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 body { margin:0; font:14px/1.5 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--ink); }
 a { color:var(--brand); text-decoration:none; } a:hover { text-decoration:underline; }
-header.top { background:#111827; color:#fff; padding:0 20px; display:flex; gap:18px; align-items:center; height:48px; flex-wrap:wrap; }
+header.top { background:#111827; color:#fff; padding:8px 20px; display:flex; gap:6px 16px; align-items:center; min-height:48px; flex-wrap:wrap; font-size:13px; }
 header.top a { color:#d1d5db; } header.top a:hover { color:#fff; }
 header.top .brand { font-weight:700; color:#fff; margin-right:12px; }
 header.top .spacer { flex:1; }

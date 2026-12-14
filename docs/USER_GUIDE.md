@@ -22,3 +22,13 @@ Use your username and password. The first time, you must change your password (a
 - **亏本订单 Orders losing money**: the biggest loss first, with the reason (cost above price, or agent share above margin).
 - **导入核对 Import review**: lists to clean up after import, and the reconciliation with the old sheets.
 - RM and RMB are never added together anywhere.
+
+## 损益、结算、导出 P&L, settlements and exports (Phase 3)
+- **损益 P&L** (Boss/finance):
+  - month by month, separately for RM and RMB: revenue → cost → agent share → gross profit → expenses → bonus → net profit;
+  - expenses by category, staff results with the bonus pool (bonus % of gross profit, worked out per currency), and gross profit by product.
+  - Sales count in the month the order was opened. Expenses count in the month they were paid. Owner drawings are shown but are not an expense.
+- **结算 Settlements**: what each agent (分成) or supplier (成本) is owed per month and currency, what has been paid, and what is outstanding. Open a line to see the statement with all its orders, and print it to send.
+  - Boss: record the payment (it appears in Money out), mark the statement agreed, or mark it "settled outside the app".
+  - "Close history before…" marks every older open month as settled outside the app in one step. Use it for months the old sheets never recorded payments for.
+- **导出 Export**: Excel or CSV for orders, payments in, money out, P&L and settlements, for any date range. Staff can export only their own orders, without cost or profit. Every export is logged.

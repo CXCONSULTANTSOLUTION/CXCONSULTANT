@@ -14,6 +14,9 @@
 | 10 | AI reply screen should feel like WhatsApp chat. | Phase 4: customer list on the left; chat bubbles (customer grey/left, AI drafts green/right with Copy / Edit / Send to Boss); message box at the bottom. |
 | 11 | Telling the AI "Tan Ah Kow paid" should record the payment. | Phase 4: the AI finds the customer's open orders and shows a **confirm card** in the chat (order, amount, account). One click records the payment, issues the receipt number and marks the order paid. It never saves without that click: payments cannot be edited, and names can repeat. |
 
+| 12 | Bonus pool is worked out per currency. | P&L: bonus % × gross profit separately for RM and RMB. The old system's 4,431 mixed RM 39,335 and RMB 4,970. |
+| 13 | Past months' agent and supplier payments were never recorded. | Settlements: the Boss can close history before a month as "settled outside the app". This makes no money-out record and doesn't change the P&L. |
+
 ## Accounting rules found in the data
 - **Adj Cost** in CX_2026 is a deduction from what the customer pays (the sheet's BALANCE = J+K−L−N), not extra cost.
 - **Extra Fee** is a pass-through charged to the customer (e.g. PTKS fines). It counts in the total and in profit, so those orders no longer show false losses.

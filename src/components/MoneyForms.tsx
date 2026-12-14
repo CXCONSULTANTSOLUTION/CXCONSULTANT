@@ -50,7 +50,7 @@ export function PayoutForm({ accounts, suppliers, agents, categories, today }: {
       {kind === 'supplier' && <label>供应商 Supplier<select name="supplierId" required><option value="">—</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
       {kind === 'agent_share' && <label>代理 Agent<select name="agentId" required><option value="">—</option>{agents.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>}
       {kind === 'expense' && <label>类别 Category<input name="category" list="cats" required size={12} /><datalist id="cats">{categories.map((c) => <option key={c} value={c} />)}</datalist></label>}
-      {(kind === 'agent_share' || kind === 'bonus') && <label>月份 For month<input name="period" type="month" /></label>}
+      {(kind === 'agent_share' || kind === 'bonus' || kind === 'supplier') && <label>月份 For month<input name="period" type="month" /></label>}
       <label>参考 Reference<input name="reference" size={12} /></label>
       <label>备注 Note<input name="note" size={16} /></label>
       <button>记录支出 Record money out</button>
