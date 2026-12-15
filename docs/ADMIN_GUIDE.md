@@ -1,9 +1,16 @@
 # 管理员指南 Admin guide
 
-## 1. Railway 部署 Deploy on Railway
-1. 新建项目 → 添加 **PostgreSQL**。New project → add PostgreSQL.
-2. 添加服务 → 选 GitHub 仓库 `CXCONSULTANT`。Add a service from the GitHub repo.
-3. 在服务的 **Variables** 页面自己输入以下变量（不要发到聊天里）。Type these yourself on the service's Variables page — never paste them into chat:
+## 1. Railway 部署 Deploy on Railway（一步一步 step by step）
+只用 GitHub + Railway。不需要 Supabase 或 Vercel。Only GitHub + Railway are needed.
+
+1. 打开 railway.com → 用 GitHub 登录 → **New Project** → **Deploy from GitHub repo** → 选 `CXCONSULTANTSOLUTION/CXCONSULTANT`（第一次要按 "Configure GitHub App" 允许 Railway 看这个仓库）。
+2. 同一个项目里按 **+ New → Database → Add PostgreSQL**。
+3. 点网站服务 → **Settings**：
+   - **Source → Branch**：选 `main`（或你推上去的分支）。
+   - **Networking → Generate Domain**，得到网址，例如 `https://cxconsultant-production.up.railway.app`。
+   - **Deploy → Healthcheck Path** 填 `/api/health`。
+   - **Region** 选 Singapore（离马来西亚最近）。
+4. 点网站服务 → **Variables**，自己输入下面的变量（不要发到聊天里）。Type these yourself on the service's Variables page — never paste them into chat:
 
 | 名称 Name | 说明 What |
 |---|---|
@@ -19,7 +26,13 @@
 | `TELEGRAM_WEBHOOK_SECRET` | 32 个随机字符（字母数字）32 random letters/digits |
 | `CRON_SECRET` | 另外 32 个随机字符 another 32 random characters |
 
-4. 部署后，看 Deploy Logs 里的 `/reset/...` 链接（24 小时有效），用它设置老板密码。After the first deploy, open the `/reset/...` link printed in Deploy Logs (valid 24h) to set the Boss password.
+   AI 和 Telegram 的变量可以以后再加。The AI and Telegram variables can be added later.
+   随机字符可以这样生成 Random values: on any computer run `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`, or use a password manager's generator.
+5. 按 **Deploy**（改了变量 Railway 会自动重新部署）。每次部署都会自动更新数据库结构。Every deploy updates the database tables automatically.
+6. 打开 **Deployments → View Logs**，找到 `/reset/...` 链接（24 小时有效），用它设置老板 adam 的密码。After the first deploy, open the `/reset/...` link printed in the logs (valid 24h) to set the Boss password.
+7. 用 adam 登录 → **导入核对 → 导入 Excel**，一起选 `CX_2026.xlsx`、知识库 xlsx、`客户数据_….xls`，按导入（1–3 分钟）。页面会显示新员工账号的临时密码（只显示一次）。Log in → Import review → Import spreadsheets.
+8. **Postgres → Backups**：开每日备份。Turn on daily backups.
+9. 以后每次推代码到 GitHub 的这个分支，Railway 会自动重新部署。Every push to the branch redeploys.
 
 ## 1b. AI 和 Telegram 设置 AI and Telegram (Phase 4)
 1. **OpenAI**：在 platform.openai.com 建 API key，设一个每月上限（例如 USD 30）。在 Railway Variables 填 `OPENAI_API_KEY`。Create a key, set a monthly limit, type it into Railway.
@@ -35,12 +48,13 @@
 - 员工离职：点「停用」，会立即登出。Someone leaves: click "Turn off" — they are logged out at once.
 
 ## 3. 导入旧数据 Import
-Put `CX_2026.xlsx`, `客户数据_*.xls` and the knowledge-base file in `data/`, then run `npm run import`. It can be run again safely. Orders the Boss has edited in the app are not overwritten.
+**网页（推荐）**：老板在「导入核对 → 导入 Excel」上传 `CX_2026.xlsx`、`客户数据_*.xls`（可以多个）和知识库 xlsx。可以重复导入；在系统里改过的订单不会被覆盖。
+- 导入后可以下载 `name_map.csv`（代理、员工、产品、供应商的拼写）。改 `maps_to` 栏，再和 Excel 一起上传导入一次。
+- 第一次导入会建员工账号，临时密码只在结果页显示一次。
+- 核对结果在「导入核对」页（表里的利润 vs 系统利润，差异原因）。
+- Reminder Hub 的记录：「导入核对 → 从 Reminder Hub 导入」，上传它的「导出 CSV」。
 
-The import writes:
-- `data/name_map.csv`: spellings of agents, staff, products and suppliers. Fix a name there and run the import again.
-- `data/reconciliation.csv` and `reconciliation_differences.csv`: sheet profit vs app profit, with reasons.
-- `data/initial_passwords.txt`: staff temporary passwords (file mode 600). Hand them out, then delete the file.
+**命令行（开发用）** Command line: put the files in `data/` and run `npm run import`. It writes `data/name_map.csv`, `data/reconciliation*.csv` and `data/initial_passwords.txt` (mode 600; hand out, then delete).
 
 ## 4. 备份 Backup and restore
 - Railway Postgres → **Backups** → turn on daily backups.
