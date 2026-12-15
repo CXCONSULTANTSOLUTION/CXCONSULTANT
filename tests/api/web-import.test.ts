@@ -12,7 +12,7 @@ const KB = 'data/CX_SOLUTION_签证业务中央知识库_V1.2.xlsx';
 
 function upload(token: string, files: { name: string; bytes: Uint8Array }[]) {
   const fd = new FormData();
-  for (const f of files) fd.append('files', new File([f.bytes], f.name));
+  for (const f of files) fd.append('files', new File([f.bytes as BlobPart], f.name));
   return Excel.POST(new Request(BASE + '/api/import/excel', { method: 'POST', body: fd, headers: { cookie: `${SESSION_COOKIE}=${token}`, origin: BASE } }));
 }
 
