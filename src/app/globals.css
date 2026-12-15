@@ -68,3 +68,77 @@ td.why { min-width:220px; }
 .wa-foot .send { display:flex; gap:8px; align-items:end; }
 .wa-foot textarea { flex:1; min-height:44px; max-height:160px; resize:vertical; border-radius:8px; }
 @media (max-width: 760px) { .wa { grid-template-columns:1fr; height:auto; } .wa-list { max-height:220px; } .bub { max-width:92%; } .wa-body { padding:12px; min-height:50vh; } }
+
+/* ===================================================================
+   Reminder Hub look (the team's existing tool): white page, black ink,
+   square corners, coral accent, bold headings, toned tags.
+   =================================================================== */
+:root { --coral:#FF5A36; --ink:#111111; --muted:#5E5852; --line:#D9D4CE; --hard:#111111; --warm:#F3EFEA; --bg:#FFFFFF; --card:#FFFFFF;
+  --brand:#111111; --in:#17683F; --out:#B4141F; --warn:#8A5300;
+  --red:#B4141F; --red-bg:#FDE8E9; --amber:#8A5300; --amber-bg:#FFF0D2; --green:#17683F; --green-bg:#E2F2E9; --blue:#1D45B8; --blue-bg:#E7EDFF; }
+body { font-family:"Inter Tight","Noto Sans SC",system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; font-size:15px; background:var(--bg); }
+a { color:var(--ink); text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1px; }
+a:hover { color:var(--coral); }
+:focus-visible { outline:3px solid var(--coral); outline-offset:2px; }
+header.top { background:#fff; color:var(--ink); border-bottom:1px solid var(--hard); padding:10px clamp(16px,3vw,40px); }
+header.top a { color:var(--ink); text-decoration:none; font-weight:600; }
+header.top a:hover { color:var(--coral); }
+header.top .brand { color:var(--ink); font-weight:800; font-size:17px; letter-spacing:-.02em; display:inline-flex; align-items:center; gap:8px; }
+header.top .brand::before { content:""; width:22px; height:22px; background:var(--coral); display:inline-block; }
+header.top .btn { background:var(--ink) !important; color:#fff !important; }
+header.top .btn:hover { background:var(--coral) !important; color:#111 !important; }
+main { max-width:1320px; padding:clamp(20px,3vw,40px) clamp(16px,3vw,40px) 80px; }
+h1 { font-size:clamp(26px,3.4vw,40px); font-weight:900; letter-spacing:-.03em; line-height:1.1; margin-bottom:20px; }
+h2 { font-size:20px; font-weight:800; letter-spacing:-.02em; border-top:2px solid var(--hard); padding-top:12px; margin-top:32px; }
+.card { border:1px solid var(--line); border-radius:0; }
+.stat .value { font-weight:900; letter-spacing:-.02em; }
+button, .btn { border-radius:0; border:1px solid var(--ink); background:var(--ink); color:#fff; font-weight:600; min-height:40px; padding:0 16px; display:inline-flex; align-items:center; justify-content:center; gap:6px; }
+button:hover:not(:disabled), .btn:hover { background:var(--coral); border-color:var(--coral); color:#111; text-decoration:none; }
+button.secondary, .btn.secondary { background:transparent; color:var(--ink); border-color:var(--ink); }
+button.secondary:hover:not(:disabled), .btn.secondary:hover { background:var(--warm); color:var(--ink); border-color:var(--ink); }
+input, select, textarea { border-radius:0; border:1px solid var(--ink); min-height:40px; }
+textarea { min-height:auto; }
+th { background:#fff; color:var(--muted); border-bottom:1px solid var(--hard); letter-spacing:.03em; }
+td { border-bottom:1px solid var(--line); }
+.tablewrap { border-radius:0; border:1px solid var(--hard); }
+.badge { border-radius:0; font-weight:700; padding:2px 8px; background:var(--blue-bg); color:var(--blue); }
+.badge.red { background:var(--red-bg); color:var(--red); } .badge.green { background:var(--green-bg); color:var(--green); } .badge.grey { background:#E5E5E5; color:var(--muted); }
+.badge.amber { background:var(--amber-bg); color:var(--amber); }
+.receipt { border-radius:0; border:1px solid var(--hard); }
+/* chat keeps its WhatsApp look */
+.wa, .wa button, .wa input, .wa textarea { border-radius:8px; }
+.wa-item, .wa .bub button { border-radius:6px; }
+
+/* ---------- Reminder Hub page layout ---------- */
+.rh-eyebrow { margin:0 0 8px; font-size:13px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+.rh-status { background:var(--coral); color:#111; padding:22px clamp(16px,3vw,32px); margin:0 0 32px; }
+.rh-stats { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); border-bottom:1px solid rgba(17,17,17,.35); padding-bottom:14px; }
+.rh-stat { display:block; border-left:1px solid rgba(17,17,17,.35); padding:4px 14px; color:#111 !important; text-decoration:none !important; }
+.rh-stat:first-child { border-left:0; padding-left:0; }
+.rh-stat:hover .rh-lbl { text-decoration:underline; }
+.rh-num { display:block; font-size:clamp(28px,3.6vw,48px); font-weight:900; letter-spacing:-.03em; line-height:1.05; }
+.rh-num small { font-size:.42em; font-weight:700; }
+.rh-lbl { display:block; font-size:13px; font-weight:600; }
+.rh-next { padding-top:12px; font-size:15px; display:flex; gap:6px 14px; flex-wrap:wrap; }
+.rh-filters { display:flex; flex-wrap:wrap; border:1px solid var(--hard); margin-bottom:16px; }
+.rh-chip { min-height:42px; padding:0 14px; display:inline-flex; align-items:center; gap:8px; font-weight:600; font-size:14px; border-right:1px solid var(--hard); color:var(--ink) !important; text-decoration:none !important; }
+.rh-chip:last-child { border-right:0; }
+.rh-chip:hover { background:var(--warm); }
+.rh-chip.on { background:var(--ink); color:#fff !important; }
+.rh-chip b { font-variant-numeric:tabular-nums; font-weight:800; }
+.rh-list { border-bottom:1px solid var(--hard); }
+.rh-row { display:grid; grid-template-columns:132px minmax(0,1fr) 190px; gap:24px; padding:20px 0; border-top:1px solid var(--hard); }
+.rh-when-t { font-size:38px; font-weight:900; letter-spacing:-.03em; line-height:1; font-variant-numeric:tabular-nums; }
+.rh-when-d { margin-top:6px; font-size:13px; color:var(--muted); line-height:1.4; }
+.rh-name { margin:0 0 6px; font-size:20px; font-weight:800; letter-spacing:-.02em; line-height:1.2; }
+.rh-meta { font-size:14px; color:var(--ink); margin:0 0 10px; }
+.rh-meta span { color:var(--muted); }
+.rh-tags { display:flex; flex-wrap:wrap; gap:6px; }
+.rh-tag { display:inline-block; padding:3px 10px; font-size:13px; font-weight:700; }
+.t-red { background:var(--red-bg); color:var(--red); } .t-amber { background:var(--amber-bg); color:var(--amber); } .t-green { background:var(--green-bg); color:var(--green); } .t-blue { background:var(--blue-bg); color:var(--blue); }
+.rh-acts { display:flex; flex-direction:column; gap:6px; }
+.rh-acts .btn { justify-content:flex-start; width:100%; text-decoration:none; }
+@media (max-width:900px) { .rh-stats { grid-template-columns:repeat(3,minmax(0,1fr)); row-gap:14px; } .rh-stat:nth-child(3n+1) { border-left:0; padding-left:0; } .rh-row { grid-template-columns:1fr; gap:10px; } .rh-acts { flex-direction:row; flex-wrap:wrap; } .rh-acts .btn { width:auto; } }
+a.card, a.card:hover, a.rh-stat { text-decoration:none; }
+a.card:hover { border-color:var(--hard); color:inherit; }
+h1 .muted, h1 span { letter-spacing:0; font-weight:400; }

@@ -67,7 +67,7 @@ export async function listReminders(db: DB, user: SessionUser): Promise<Reminder
                        from payments p where p.order_id = o.id and p.kind <> 'reversal' and p.reversed_by_payment_id is null) r on true
     where not o.cancelled and o.sell_price + o.extra_fee - coalesce(r.received, 0) > 0 and not ${UNCONFIRMED_SQL}
       and (o.balance_due_date <= ${soon} or (o.balance_due_date is null and o.stage >= 9)) ${staffOnly}
-    order by o.balance_due_date nulls last limit 500`)) as unknown as { id: number; order_no: string; currency: 'RM' | 'RMB'; customer: string; staff_name: string | null; stage: number; due: string | null; owed: string }[];
+    order by o.balance_due_date nulls last limit 5000`)) as unknown as { id: number; order_no: string; currency: 'RM' | 'RMB'; customer: string; staff_name: string | null; stage: number; due: string | null; owed: string }[];
   for (const r of coll) {
     const due = r.due ?? '9999-12-31';
     out.push({ key: `col-${r.id}`, kind: 'collection', dueOn: due, noDate: !r.due, overdue: due < today, title: `收款 Collect from ${r.customer}`, detail: r.due ? null : '已到收尾款阶段，没有设到期日 At balance stage, no due date set', currency: r.currency, amount: r.owed, orderId: r.id, orderNo: r.order_no, staffName: r.staff_name, reminderId: null });
@@ -78,7 +78,7 @@ export async function listReminders(db: DB, user: SessionUser): Promise<Reminder
     select o.id, o.order_no, c.name as customer, p.name as product, u.staff_name, o.submit_by
     from orders o join customers c on c.id = o.customer_id left join products p on p.id = o.product_id left join users u on u.id = o.staff_user_id
     where not o.cancelled and o.stage < 6 and o.submit_by is not null and o.submit_by <= now() + interval '7 days' ${staffOnly}
-    order by o.submit_by limit 500`)) as unknown as { id: number; order_no: string; customer: string; product: string | null; staff_name: string | null; submit_by: Date | string }[];
+    order by o.submit_by limit 5000`)) as unknown as { id: number; order_no: string; customer: string; product: string | null; staff_name: string | null; submit_by: Date | string }[];
   const nowMs = Date.now();
   for (const r of sub) {
     const at = new Date(r.submit_by);
@@ -95,7 +95,7 @@ export async function listReminders(db: DB, user: SessionUser): Promise<Reminder
     select o.id, o.order_no, c.name as customer, u.staff_name, o.follow_up_date::text as due, o.stage
     from orders o join customers c on c.id = o.customer_id left join users u on u.id = o.staff_user_id
     where not o.cancelled and o.stage < 10 and o.follow_up_date <= ${today} ${staffOnly}
-    order by o.follow_up_date limit 500`)) as unknown as { id: number; order_no: string; customer: string; staff_name: string | null; due: string; stage: number }[];
+    order by o.follow_up_date limit 5000`)) as unknown as { id: number; order_no: string; customer: string; staff_name: string | null; due: string; stage: number }[];
   for (const r of fu) out.push({ key: `fu-${r.id}`, kind: 'follow_up', dueOn: r.due, overdue: r.due < today, title: `跟进 Follow up ${r.customer}`, detail: null, currency: null, amount: null, orderId: r.id, orderNo: r.order_no, staffName: r.staff_name, reminderId: null });
 
   const ownCust = user.role === 'staff' ? sql`and (c.owner_user_id = ${user.id} or exists (select 1 from orders o where o.customer_id = c.id and o.staff_user_id = ${user.id}))` : sql``;
@@ -103,7 +103,7 @@ export async function listReminders(db: DB, user: SessionUser): Promise<Reminder
     select c.id, c.name, c.current_pass, c.pass_expiry::text as due, u.staff_name
     from customers c left join users u on u.id = c.owner_user_id
     where c.erased_at is null and c.pass_expiry between ${addDays(today, -60)} and ${addMonths(today, 3)} ${ownCust}
-    order by c.pass_expiry limit 500`)) as unknown as { id: number; name: string; current_pass: string | null; due: string; staff_name: string | null }[];
+    order by c.pass_expiry limit 5000`)) as unknown as { id: number; name: string; current_pass: string | null; due: string; staff_name: string | null }[];
   for (const r of px) {
     const expired = r.due < today;
     out.push({ key: `px-${r.id}`, kind: 'pass_expiry', dueOn: r.due, overdue: expired, title: `${expired ? '签证已过期 Visa expired' : '签证快到期 Visa expiring'}: ${r.name}`, detail: `${r.due}${r.current_pass ? ` · ${r.current_pass}` : ''} · 可以推荐续签 Offer a renewal`, currency: null, amount: null, orderId: null, orderNo: null, staffName: r.staff_name, reminderId: null });
@@ -114,7 +114,7 @@ export async function listReminders(db: DB, user: SessionUser): Promise<Reminder
     select c.id, c.name, c.passport_last4, c.passport_expiry::text as due, u.staff_name
     from customers c left join users u on u.id = c.owner_user_id
     where c.erased_at is null and c.passport_expiry <= ${addMonths(today, 6)} and c.passport_expiry >= ${addDays(today, -365)} ${ownCust}
-    order by c.passport_expiry limit 500`)) as unknown as { id: number; name: string; passport_last4: string | null; due: string; staff_name: string | null }[];
+    order by c.passport_expiry limit 5000`)) as unknown as { id: number; name: string; passport_last4: string | null; due: string; staff_name: string | null }[];
   for (const r of pp) {
     const expired = r.due < today;
     out.push({ key: `pp-${r.id}`, kind: 'passport_expiry', dueOn: r.due, overdue: expired, title: `${expired ? '护照已过期 Passport expired' : '护照不足 6 个月 Passport < 6 months'}: ${r.name}`, detail: `${r.due}${r.passport_last4 ? ` · 护照 ••••${r.passport_last4}` : ''} · 提醒客户换护照 Ask the customer to renew`, currency: null, amount: null, orderId: null, orderNo: null, staffName: r.staff_name, reminderId: null });
