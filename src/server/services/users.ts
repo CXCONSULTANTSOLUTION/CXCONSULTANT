@@ -1,7 +1,7 @@
 import { asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../db/client';
-import { users } from '../db/schema';
+import { agents, users } from '../db/schema';
 import { generateTempPassword, hashPassword } from '../auth/password';
 import { revokeAllSessions } from '../auth/session';
 import { HttpError } from '../http';
@@ -17,13 +17,15 @@ export const createUserSchema = z.object({
   name: z.string().trim().min(1).max(100),
   username: usernameSchema,
   email: z.string().trim().email().max(200).optional().or(z.literal('').transform(() => undefined)),
-  role: z.enum(['boss', 'staff', 'finance']),
+  role: z.enum(['boss', 'staff', 'finance', 'agent']),
   staffName: z.string().trim().min(1).max(50).optional(),
+  /** required for role agent: the agent this login belongs to */
+  agentId: z.number().int().positive().optional(),
 });
 
 export const updateUserSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
-  role: z.enum(['boss', 'staff', 'finance']).optional(),
+  role: z.enum(['boss', 'staff', 'finance', 'agent']).optional(),
   staffName: z.string().trim().min(1).max(50).nullable().optional(),
   email: z.string().trim().email().max(200).nullable().optional(),
   active: z.boolean().optional(),
@@ -36,6 +38,7 @@ export const publicUserColumns = {
   email: users.email,
   role: users.role,
   staffName: users.staffName,
+  agentId: users.agentId,
   active: users.active,
   mustChangePassword: users.mustChangePassword,
   lastLoginAt: users.lastLoginAt,
@@ -54,6 +57,11 @@ function uniqueViolation(err: unknown): boolean {
 export async function createUser(db: DB, input: z.input<typeof createUserSchema>, byUserId: number | null, requestId?: string) {
   const data = createUserSchema.parse(input);
   if (data.role === 'staff' && !data.staffName) throw new HttpError(400, '员工需要填写对接人名字 Staff need a staff name');
+  if (data.role === 'agent') {
+    if (!data.agentId) throw new HttpError(400, '代理账号要选是哪个代理 Choose the agent for this account');
+    const [a] = await db.select({ id: agents.id }).from(agents).where(eq(agents.id, data.agentId)).limit(1);
+    if (!a) throw new HttpError(400, '代理不存在 Unknown agent');
+  }
   const tempPassword = generateTempPassword();
   try {
     const [row] = await db
@@ -63,7 +71,8 @@ export async function createUser(db: DB, input: z.input<typeof createUserSchema>
         username: data.username,
         email: data.email ?? null,
         role: data.role,
-        staffName: data.staffName ?? null,
+        staffName: data.role === 'agent' ? null : (data.staffName ?? null),
+        agentId: data.role === 'agent' ? data.agentId! : null,
         passwordHash: await hashPassword(tempPassword),
         mustChangePassword: true,
       })
@@ -78,6 +87,7 @@ export async function createUser(db: DB, input: z.input<typeof createUserSchema>
 
 export async function updateUser(db: DB, id: number, input: z.input<typeof updateUserSchema>, byUserId: number, requestId?: string) {
   const data = updateUserSchema.parse(input);
+  if (data.role === 'agent') throw new HttpError(400, '代理账号请新建 Create a new account for an agent');
   if (id === byUserId && (data.active === false || (data.role && data.role !== 'boss'))) {
     throw new HttpError(400, '不能停用或降级自己 You cannot deactivate or demote yourself');
   }

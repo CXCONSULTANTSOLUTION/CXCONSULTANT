@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { and, eq, lte, sql } from 'drizzle-orm';
 import { requirePageUser } from '@/server/auth/page';
 import { getDb } from '@/server/db/client';
@@ -14,6 +15,7 @@ export const dynamic = 'force-dynamic';
 
 export default async function Dashboard() {
   const user = await requirePageUser();
+  if (user.role === 'agent') redirect('/agent');
   const db = getDb();
   const today = todayKL();
   const month = today.slice(0, 7);

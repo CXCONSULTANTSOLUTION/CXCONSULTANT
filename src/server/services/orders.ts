@@ -21,6 +21,8 @@ const moneyStr = z
   .refine((v) => /^-?\d{1,10}(\.\d{1,2})?$/.test(v), '金额格式错误 Invalid amount');
 const nonNegMoney = moneyStr.refine((v) => !v.startsWith('-'), '金额不能为负 Amount cannot be negative');
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** 'YYYY-MM-DDTHH:mm' as typed in Kuala Lumpur → the exact moment */
+const klDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, '时间格式不对 Invalid date/time').transform((v) => new Date(`${v}:00+08:00`));
 
 export const createOrderSchema = z.object({
   customerId: z.number().int().positive(),
@@ -37,6 +39,7 @@ export const createOrderSchema = z.object({
   orderDate: isoDate.optional(),
   followUpDate: isoDate.nullable().optional(),
   balanceDueDate: isoDate.nullable().optional(),
+  submitBy: klDateTime.nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
 });
 
@@ -84,6 +87,7 @@ export async function createOrder(db: DB, user: SessionUser, input: z.input<type
         orderDate,
         followUpDate: data.followUpDate ?? null,
         balanceDueDate: data.balanceDueDate ?? null,
+        submitBy: data.submitBy ?? null,
         notes: data.notes ?? null,
         source: 'app',
         createdBy: user.id,
@@ -192,6 +196,7 @@ async function selectOrders(db: DbOrTx, where: SQL | undefined, opts: { limit?: 
       orderDate: orders.orderDate,
       followUpDate: orders.followUpDate,
       balanceDueDate: orders.balanceDueDate,
+      submitBy: orders.submitBy,
       notes: orders.notes,
       cancelled: orders.cancelled,
       source: orders.source,
@@ -220,6 +225,7 @@ export function enrichOrders(rows: Awaited<ReturnType<typeof selectOrders>>): Or
     const balance = r.cancelled ? d(0) : total.minus(d(r.received));
     return {
       ...r,
+      submitBy: r.submitBy ? r.submitBy.toISOString() : null,
       total: total.toFixed(2),
       balance: balance.toFixed(2),
       paid: !r.cancelled && total.greaterThan(0) && balance.lessThanOrEqualTo(0),
@@ -284,6 +290,7 @@ export const updateOrderSchema = z.object({
   stage: z.number().int().refine(isValidStage).optional(),
   followUpDate: isoDate.nullable().optional(),
   balanceDueDate: isoDate.nullable().optional(),
+  submitBy: klDateTime.nullable().optional(),
   notes: z.string().max(2000).nullable().optional(),
   // Boss only:
   cost: nonNegMoney.optional(),
@@ -326,6 +333,7 @@ export const createCustomerSchema = z.object({
   nationality: z.string().trim().max(50).nullable().optional(),
   contact: z.string().trim().max(100).nullable().optional(),
   passExpiry: isoDate.nullable().optional(),
+  passportExpiry: isoDate.nullable().optional(),
 });
 
 export async function createCustomer(db: DB, user: SessionUser, input: z.input<typeof createCustomerSchema>, requestId?: string) {
@@ -335,8 +343,30 @@ export async function createCustomer(db: DB, user: SessionUser, input: z.input<t
   if (last4 !== null && last4.length !== 4) throw new HttpError(400, '护照号码至少 4 位 Passport needs at least 4 characters');
   const [c] = await db
     .insert(customers)
-    .values({ name: data.name, passportLast4: last4, nationality: data.nationality ?? null, contact: data.contact ?? null, passExpiry: data.passExpiry ?? null, ownerUserId: user.role === 'staff' ? user.id : null })
+    .values({ name: data.name, passportLast4: last4, nationality: data.nationality ?? null, contact: data.contact ?? null, passExpiry: data.passExpiry ?? null, passportExpiry: data.passportExpiry ?? null, ownerUserId: user.role === 'staff' ? user.id : null })
     .returning({ id: customers.id, name: customers.name, passportLast4: customers.passportLast4 });
   await writeAudit(db, { userId: user.id, entity: 'customer', entityId: c!.id, action: 'create', after: c, requestId });
   return c!;
+}
+
+/** Staff (own customers) and Boss update a customer's documents and contact. Never the full passport number. */
+export const updateCustomerSchema = z.object({
+  contact: z.string().trim().max(100).nullable().optional(),
+  nationality: z.string().trim().max(50).nullable().optional(),
+  currentPass: z.string().trim().max(100).nullable().optional(),
+  passExpiry: isoDate.nullable().optional(),
+  passportExpiry: isoDate.nullable().optional(),
+});
+
+export async function updateCustomer(db: DB, user: SessionUser, id: number, input: z.input<typeof updateCustomerSchema>, requestId?: string) {
+  if (user.role !== 'boss' && user.role !== 'staff') throw forbidden();
+  const data = updateCustomerSchema.parse(input);
+  const { customerScope } = await import('./catalog');
+  return db.transaction(async (tx) => {
+    const [before] = await tx.select().from(customers).where(and(eq(customers.id, id), customerScope(user), sql`${customers.erasedAt} is null`)).for('update').limit(1);
+    if (!before) throw notFound();
+    const [after] = await tx.update(customers).set(data).where(eq(customers.id, id)).returning();
+    await writeAudit(tx, { userId: user.id, entity: 'customer', entityId: id, action: 'update', before, after, requestId });
+    return after!;
+  });
 }

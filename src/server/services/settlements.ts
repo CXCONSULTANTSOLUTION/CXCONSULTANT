@@ -84,8 +84,21 @@ export async function settlementSummary(db: DB, user: SessionUser, input: { type
 /** Statement for one agent or supplier for one month: the orders behind it and the payments made. */
 export async function settlementStatement(db: DB, user: SessionUser, input: { type: string; partyId: number; period: string }) {
   assertMoneyRole(user);
-  const t = partyType.parse(input.type);
-  const per = period.parse(input.period);
+  return statementFor(db, partyType.parse(input.type), input.partyId, period.parse(input.period));
+}
+
+/** Month lines (owed, paid, outstanding, status) for one agent or supplier. No role check: callers check. */
+export async function partyLines(db: DB, t: PartyType, partyId: number) {
+  const [rows, st] = await Promise.all([rawRows(db, t, { partyId }), statusMap(db, t)]);
+  return rows.map((r) => {
+    const s = status(d(r.owed), d(r.paid), st.get(`${r.period}:${r.party_id}`));
+    return { period: r.period, currency: r.currency, orders: r.orders, owed: d(r.owed).toFixed(2), paid: d(r.paid).toFixed(2), outstanding: s.outstanding.toFixed(2), status: s.status };
+  });
+}
+
+/** The statement itself. No role check: callers check and strip what their reader may not see. */
+export async function statementFor(db: DB, t: PartyType, partyId: number, per: string) {
+  const input = { partyId };
   const party = t === 'agent'
     ? (await db.select({ id: agents.id, name: agents.name }).from(agents).where(eq(agents.id, input.partyId)))[0]
     : (await db.select({ id: suppliers.id, name: suppliers.name }).from(suppliers).where(eq(suppliers.id, input.partyId)))[0];

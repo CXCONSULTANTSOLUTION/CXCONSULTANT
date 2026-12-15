@@ -16,14 +16,16 @@ export default async function MePage() {
       <h2>Telegram 通知 Notifications</h2>
       <div className="card">
         <p className="muted">
-          {user.role === 'boss'
+          {user.role === 'agent'
+            ? '连接后：你确认对账单、老板回复你的问题时会通知你。Linked: answers to your questions.'
+            : user.role === 'boss'
             ? '连接后：新上报会发给你，可以直接按「批准/拒绝」；每天晚上收到总结（今天收款、还欠多少、待决定）。Linked: new escalations with Approve/Reject buttons, and a daily summary.'
             : '连接后：老板的决定、每天早上要收的款和要跟进的客户会发给你。Linked: the Boss’s decisions and your morning to-do list.'}
         </p>
         {configured ? <TelegramLink linked={!!me?.chat} /> : <p className="warn">Telegram 还没设置：老板要先在 Railway 加 TELEGRAM_BOT_TOKEN 和 TELEGRAM_BOT_USERNAME。Telegram is not set up yet.</p>}
         {user.role === 'boss' && configured && <p style={{ marginTop: 10 }}>第一次设置或换了网址后按一次 Press once after first setup: <WebhookSetup /></p>}
       </div>
-      {user.role !== 'finance' && (
+      {(user.role === 'boss' || user.role === 'staff') && (
         <>
           <h2>AI 回复的语气 AI reply style</h2>
           <div className="card"><ToneForm value={me?.tone ?? null} /></div>

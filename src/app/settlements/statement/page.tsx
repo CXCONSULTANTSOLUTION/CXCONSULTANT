@@ -6,6 +6,8 @@ import { HttpError } from '@/server/http';
 import { listAccounts } from '@/server/services/money';
 import { settlementStatement } from '@/server/services/settlements';
 import { todayKL } from '@/server/time';
+import { eq } from 'drizzle-orm';
+import { users } from '@/server/db/schema';
 import { money } from '@/components/fmt';
 import { PrintButton } from '@/components/PrintButton';
 import { PayOutstanding, StatusButtons } from '@/components/SettlementActions';
@@ -22,13 +24,14 @@ export default async function StatementPage({ searchParams }: { searchParams: Pr
   });
   const isBoss = user.role === 'boss';
   const accounts = isBoss ? (await listAccounts(db)).filter((a) => a.active).map((a) => ({ id: a.id, name: a.name, currency: a.currency })) : [];
+  const agreedBy = s.stored?.agreedBy ? (await db.select({ name: users.name, role: users.role }).from(users).where(eq(users.id, s.stored.agreedBy)).limit(1))[0] : undefined;
   const overall = s.totals.find((t) => t.status === 'open') ? 'open' : s.totals.find((t) => t.status === 'agreed') ? 'agreed' : s.totals[0]?.status ?? 'open';
   return (
     <>
       <p className="noprint"><Link href={`/settlements?type=${s.type}`}>← 结算 Settlements</Link> · <PrintButton /></p>
       <div className="card">
         <h1>{s.type === 'agent' ? '代理分成结算单 Agent share statement' : '供应商结算单 Supplier statement'}</h1>
-        <p><b>{s.party.name}</b> · {s.period}</p>
+        <p><b>{s.party.name}</b> · {s.period}{s.stored?.agreedAt && agreedBy && <span className="badge green" style={{ marginLeft: 8 }}>{agreedBy.role === 'agent' ? '代理本人已确认 Agreed by the agent' : `已对账 Agreed by ${agreedBy.name}`} · {s.stored.agreedAt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' })}</span>}</p>
         <div className="grid">
           {s.totals.map((t) => (
             <div className="stat" key={t.currency}>

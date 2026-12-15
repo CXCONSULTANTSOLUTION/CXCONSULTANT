@@ -128,12 +128,15 @@ export async function bossSummaryText(db: DB, boss: SessionUser, today: string):
   const [neg] = (await db.execute(sql`select count(*)::int as n from orders o where not o.cancelled and o.sell_price > 0 and o.sell_price + o.extra_fee - o.cost - o.profit_share < 0 and o.created_at::date = ${today}`)) as unknown as { n: number }[];
   const [qa] = (await db.execute(sql`select count(*)::int as n from qa where status = 'suggested' and has_price`)) as unknown as { n: number }[];
   const open = await openEscalationCount(db, boss);
-  const reminders = (await listReminders(db, boss)).filter((r) => r.kind === 'collection' && r.dueOn <= today);
+  const all = await listReminders(db, boss);
+  const reminders = all.filter((r) => r.kind === 'collection' && r.dueOn <= today);
+  const submits = all.filter((r) => r.kind === 'submit');
   return [
     `📊 CX 今日总结 ${today}`,
     `今天收款 Received today：RM ${fmt(cash?.rm ?? 0)} · RMB ${fmt(cash?.rmb ?? 0)}`,
     `客户还欠 Owed：RM ${fmt(owed.RM.owed)}（${owed.RM.orders} 单）· RMB ${fmt(owed.RMB.owed)}（${owed.RMB.orders} 单）`,
     `今天到期/逾期要收的款 Collections due：${reminders.length} 单`,
+    `7 天内要递交 Submissions：${submits.length} 单（已逾期 ${submits.filter((r) => r.overdue).length}）`,
     `待你决定 Open decisions：${open}`,
     `今天新开的亏本单 New negative-profit orders：${neg?.n ?? 0}`,
     `待批的价格知识 Price entries waiting：${qa?.n ?? 0}`,
@@ -142,11 +145,24 @@ export async function bossSummaryText(db: DB, boss: SessionUser, today: string):
 }
 
 export async function staffDigestText(db: DB, staff: SessionUser, today: string): Promise<string | null> {
-  const items = (await listReminders(db, staff)).filter((r) => r.dueOn <= today && !r.noDate);
+  const all = await listReminders(db, staff);
+  const submits = all.filter((r) => r.kind === 'submit');
+  const docs = all.filter((r) => r.kind === 'pass_expiry' || r.kind === 'passport_expiry');
+  const items = all.filter((r) => r.kind !== 'submit' && r.kind !== 'pass_expiry' && r.kind !== 'passport_expiry' && r.dueOn <= today && !r.noDate);
   const open = await openEscalationCount(db, staff);
-  if (!items.length && !open) return null;
-  const lines = items.slice(0, 12).map((r) => `• ${r.overdue ? '⚠️逾期 ' : ''}${r.title}${r.amount ? ` · ${r.currency} ${fmt(r.amount)}` : ''}${r.orderNo ? ` · ${r.orderNo}` : ''}`);
-  return [`☀️ 早安 ${staff.name}：今天要做的 ${items.length} 件`, ...lines, items.length > 12 ? `……还有 ${items.length - 12} 件` : '', open ? `你的上报还在等老板决定：${open}` : '', appUrl('/reminders')].filter(Boolean).join('\n');
+  if (!items.length && !submits.length && !docs.length && !open) return null;
+  const line = (r: (typeof all)[number]) => `• ${r.overdue ? '⚠️逾期 ' : ''}${r.title}${r.amount ? ` · ${r.currency} ${fmt(r.amount)}` : ''}${r.orderNo ? ` · ${r.orderNo}` : ''}${r.kind === 'submit' && r.detail ? `\n   ${r.detail}` : ''}`;
+  return [
+    `☀️ 早安 ${staff.name}`,
+    submits.length ? `📮 7 天内要递交 / 已逾期 Submissions：${submits.length}` : '',
+    ...submits.slice(0, 10).map(line),
+    items.length ? `📋 今天要做 To do today：${items.length}` : '',
+    ...items.slice(0, 12).map(line),
+    items.length > 12 ? `……还有 ${items.length - 12} 件` : '',
+    docs.length ? `🛂 签证 3 个月内 / 护照 6 个月内到期：${docs.filter((d) => d.kind === 'pass_expiry').length} / ${docs.filter((d) => d.kind === 'passport_expiry').length} 位客户（可以推荐续签）` : '',
+    open ? `你的上报还在等老板决定：${open}` : '',
+    appUrl('/reminders'),
+  ].filter(Boolean).join('\n');
 }
 
 export async function runScheduledJobs(db: DB, now = new Date()) {

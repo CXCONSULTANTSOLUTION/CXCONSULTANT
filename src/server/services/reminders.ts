@@ -3,7 +3,10 @@
  *  - collection: money still owed whose balance due date is within 7 days or past, or the order has
  *    reached 收尾款 (balance) stage or later and is still owed
  *  - follow_up: follow-up date today or earlier
- *  - pass_expiry: customer's pass expires within 30 days
+ *  - submit: 递交时间 within 7 days and not yet submitted (stage before 07 提交), or already late
+ *  - pass_expiry: customer's visa/pass expires within 3 months (or has expired in the last 60 days)
+ *  - passport_expiry: passport has less than 6 months left (or has expired)
+ * (the same rules as the team's earlier Reminder Hub)
  * plus reminders people add by hand (supplier payments, agent payouts, anything else).
  * Old-sheet orders whose payment was simply never recorded are left out of collections.
  */
@@ -18,6 +21,14 @@ import { writeAudit } from './audit';
 import { UNCONFIRMED_SQL } from './money';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+/** Adds months, keeping month ends valid (01-31 + 1 month = 02-28/29). */
+const addMonths = (iso: string, n: number) => {
+  const [y, m, d] = iso.split('-').map(Number);
+  const t = new Date(Date.UTC(y!, m! - 1 + n, 1));
+  const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  t.setUTCDate(Math.min(d!, last));
+  return t.toISOString().slice(0, 10);
+};
 const addDays = (iso: string, n: number) => {
   const t = new Date(`${iso}T00:00:00Z`);
   t.setUTCDate(t.getUTCDate() + n);
@@ -26,7 +37,7 @@ const addDays = (iso: string, n: number) => {
 
 export interface ReminderItem {
   key: string;
-  kind: 'collection' | 'follow_up' | 'pass_expiry' | 'supplier_payment' | 'agent_payout' | 'custom';
+  kind: 'collection' | 'submit' | 'follow_up' | 'pass_expiry' | 'passport_expiry' | 'supplier_payment' | 'agent_payout' | 'custom';
   dueOn: string;
   overdue: boolean;
   title: string;
@@ -62,6 +73,24 @@ export async function listReminders(db: DB, user: SessionUser): Promise<Reminder
     out.push({ key: `col-${r.id}`, kind: 'collection', dueOn: due, noDate: !r.due, overdue: due < today, title: `收款 Collect from ${r.customer}`, detail: r.due ? null : '已到收尾款阶段，没有设到期日 At balance stage, no due date set', currency: r.currency, amount: r.owed, orderId: r.id, orderNo: r.order_no, staffName: r.staff_name, reminderId: null });
   }
 
+  // 递交时间: within 7 days, or late, until the order reaches 07 提交 (stage index 6)
+  const sub = (await db.execute(sql`
+    select o.id, o.order_no, c.name as customer, p.name as product, u.staff_name, o.submit_by
+    from orders o join customers c on c.id = o.customer_id left join products p on p.id = o.product_id left join users u on u.id = o.staff_user_id
+    where not o.cancelled and o.stage < 6 and o.submit_by is not null and o.submit_by <= now() + interval '7 days' ${staffOnly}
+    order by o.submit_by limit 500`)) as unknown as { id: number; order_no: string; customer: string; product: string | null; staff_name: string | null; submit_by: Date | string }[];
+  const nowMs = Date.now();
+  for (const r of sub) {
+    const at = new Date(r.submit_by);
+    const diff = at.getTime() - nowMs;
+    const kl = new Date(at.getTime() + 8 * 3600_000);
+    const when = `${kl.toISOString().slice(0, 10)} ${kl.toISOString().slice(11, 16)} ${['周日', '周一', '周二', '周三', '周四', '周五', '周六'][kl.getUTCDay()]}`;
+    const left = diff < 0
+      ? `已逾期 ${diff > -3600_000 ? Math.max(1, Math.floor(-diff / 60_000)) + ' 分钟' : diff > -86_400_000 ? Math.floor(-diff / 3600_000) + ' 小时' : Math.floor(-diff / 86_400_000) + ' 天'} Late`
+      : diff < 86_400_000 ? `还有 ${Math.max(1, Math.ceil(diff / 3600_000))} 小时 Hours left` : `还有 ${Math.floor(diff / 86_400_000)} 天 Days left`;
+    out.push({ key: `sub-${r.id}`, kind: 'submit', dueOn: kl.toISOString().slice(0, 10), overdue: diff < 0, title: `递交 Submit: ${r.customer}${r.product ? ` · ${r.product}` : ''}`, detail: `${when} · ${left}`, currency: null, amount: null, orderId: r.id, orderNo: r.order_no, staffName: r.staff_name, reminderId: null });
+  }
+
   const fu = (await db.execute(sql`
     select o.id, o.order_no, c.name as customer, u.staff_name, o.follow_up_date::text as due, o.stage
     from orders o join customers c on c.id = o.customer_id left join users u on u.id = o.staff_user_id
@@ -73,9 +102,23 @@ export async function listReminders(db: DB, user: SessionUser): Promise<Reminder
   const px = (await db.execute(sql`
     select c.id, c.name, c.current_pass, c.pass_expiry::text as due, u.staff_name
     from customers c left join users u on u.id = c.owner_user_id
-    where c.erased_at is null and c.pass_expiry between ${today} and ${addDays(today, 30)} ${ownCust}
+    where c.erased_at is null and c.pass_expiry between ${addDays(today, -60)} and ${addMonths(today, 3)} ${ownCust}
     order by c.pass_expiry limit 500`)) as unknown as { id: number; name: string; current_pass: string | null; due: string; staff_name: string | null }[];
-  for (const r of px) out.push({ key: `px-${r.id}`, kind: 'pass_expiry', dueOn: r.due, overdue: false, title: `准证快到期 Pass expiring: ${r.name}`, detail: r.current_pass ? `${r.current_pass} · 可以推荐续签 Offer a renewal` : '可以推荐续签 Offer a renewal', currency: null, amount: null, orderId: null, orderNo: null, staffName: r.staff_name, reminderId: null });
+  for (const r of px) {
+    const expired = r.due < today;
+    out.push({ key: `px-${r.id}`, kind: 'pass_expiry', dueOn: r.due, overdue: expired, title: `${expired ? '签证已过期 Visa expired' : '签证快到期 Visa expiring'}: ${r.name}`, detail: `${r.due}${r.current_pass ? ` · ${r.current_pass}` : ''} · 可以推荐续签 Offer a renewal`, currency: null, amount: null, orderId: null, orderNo: null, staffName: r.staff_name, reminderId: null });
+  }
+
+  // passport with less than 6 months left (most visas need 6 months' validity)
+  const pp = (await db.execute(sql`
+    select c.id, c.name, c.passport_last4, c.passport_expiry::text as due, u.staff_name
+    from customers c left join users u on u.id = c.owner_user_id
+    where c.erased_at is null and c.passport_expiry <= ${addMonths(today, 6)} and c.passport_expiry >= ${addDays(today, -365)} ${ownCust}
+    order by c.passport_expiry limit 500`)) as unknown as { id: number; name: string; passport_last4: string | null; due: string; staff_name: string | null }[];
+  for (const r of pp) {
+    const expired = r.due < today;
+    out.push({ key: `pp-${r.id}`, kind: 'passport_expiry', dueOn: r.due, overdue: expired, title: `${expired ? '护照已过期 Passport expired' : '护照不足 6 个月 Passport < 6 months'}: ${r.name}`, detail: `${r.due}${r.passport_last4 ? ` · 护照 ••••${r.passport_last4}` : ''} · 提醒客户换护照 Ask the customer to renew`, currency: null, amount: null, orderId: null, orderNo: null, staffName: r.staff_name, reminderId: null });
+  }
 
   const mine = user.role === 'staff' ? or(eq(reminders.userId, user.id), eq(reminders.createdBy, user.id)) : undefined;
   const manual = await db

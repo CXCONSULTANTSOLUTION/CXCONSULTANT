@@ -6,7 +6,9 @@ import { HttpError } from '@/server/http';
 import { getOrder } from '@/server/services/orders';
 import { listPaymentsForOrder } from '@/server/services/payments';
 import { money } from '@/components/fmt';
-import { EditOrderForm, PaymentForm, ReverseButton } from '@/components/OrderActions';
+import { CustomerDocsForm, EditOrderForm, PaymentForm, ReverseButton } from '@/components/OrderActions';
+import { customers } from '@/server/db/schema';
+import { eq } from 'drizzle-orm';
 import { EscalateForm } from '@/components/EscalationActions';
 import { listAccounts } from '@/server/services/money';
 import { todayKL } from '@/server/time';
@@ -26,7 +28,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const isBoss = user.role === 'boss';
   const canEdit = user.role === 'boss' || user.role === 'staff';
   const accounts = (await listAccounts(db)).filter((a) => a.active).map((a) => ({ id: a.id, name: a.name, currency: a.currency }));
-  const formOrder = { id: o.id, currency: o.currency, sellPrice: o.sellPrice, extraFee: o.extraFee, stage: o.stage, followUpDate: o.followUpDate, balanceDueDate: o.balanceDueDate, notes: o.notes, balance: o.balance, cancelled: o.cancelled, ...(isBoss ? { cost: o.cost, profitShare: o.profitShare } : {}) };
+  const formOrder = { id: o.id, currency: o.currency, sellPrice: o.sellPrice, extraFee: o.extraFee, stage: o.stage, followUpDate: o.followUpDate, balanceDueDate: o.balanceDueDate, submitBy: o.submitBy, notes: o.notes, balance: o.balance, cancelled: o.cancelled, ...(isBoss ? { cost: o.cost, profitShare: o.profitShare } : {}) };
+  const [docs] = await db.select({ passExpiry: customers.passExpiry, passportExpiry: customers.passportExpiry, currentPass: customers.currentPass }).from(customers).where(eq(customers.id, o.customerId)).limit(1);
+  const submitText = o.submitBy ? new Date(Date.parse(o.submitBy) + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ') : null;
   return (
     <>
       <h1>{o.orderNo} · {o.customerName}{o.passportLast4 ? <span className="muted"> (护照尾号 …{o.passportLast4})</span> : null}</h1>
@@ -36,6 +40,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <div>跟进 Staff: {o.staffName ?? '—'} · 代理 Agent: {o.agentName ?? '—'}</div>
           <div>阶段 Stage: {v.stageLabel}</div>
           <div>开单 Opened: {o.orderDate} · 跟进日 Follow-up: {o.followUpDate ?? '—'} · 尾款到期 Balance due: {o.balanceDueDate ?? '—'}</div>
+          <div>递交时间 Submit by: <b>{submitText ?? '—'}</b> · 签证到期 Visa: {docs?.passExpiry ?? '—'} · 护照到期 Passport: {docs?.passportExpiry ?? '—'}</div>
           {o.notes && <div className="muted">{o.notes}</div>}
         </div>
         <div className="card stat">
@@ -47,6 +52,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       </div>
       {canEdit && <p><Link className="btn" href={`/assistant?order=${o.id}`}>💬 AI 帮我回这个客户 AI reply for this customer</Link></p>}
       {canEdit && <><h2>更新订单 Update order</h2><div className="card"><EditOrderForm order={formOrder} isBoss={isBoss} /></div></>}
+      {canEdit && <><h2>客户证件 Customer documents</h2><div className="card"><CustomerDocsForm customerId={o.customerId} passExpiry={docs?.passExpiry ?? null} passportExpiry={docs?.passportExpiry ?? null} currentPass={docs?.currentPass ?? null} /></div></>}
       {canEdit && <><h2>收款 Record a payment</h2><div className="card"><PaymentForm order={formOrder} accounts={accounts} isBoss={isBoss} today={todayKL()} /></div></>}
       {canEdit && <><h2>上报老板 Ask the Boss</h2><div className="card"><EscalateForm orderId={o.id} currency={o.currency} /></div></>}
       <h2>收款记录 Payments</h2>

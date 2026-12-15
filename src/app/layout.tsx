@@ -16,7 +16,17 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   return (
     <html lang="zh">
       <body>
-        {user && !user.mustChangePassword && (
+        {user && !user.mustChangePassword && user.role === 'agent' && (
+          <header className="top">
+            <Link href="/agent" className="brand">CX Solutions · 代理 Agent</Link>
+            <Link href="/agent">我的分成 My share</Link>
+            <Link href="/agent/orders">我的客户 My orders</Link>
+            <span className="spacer" />
+            <Link href="/me" className="muted">{user.name} ⚙</Link>
+            <LogoutButton />
+          </header>
+        )}
+        {user && !user.mustChangePassword && user.role !== 'agent' && (
           <header className="top">
             <Link href="/" className="brand">CX Solutions</Link>
             <Link href="/">首页 Dashboard</Link>

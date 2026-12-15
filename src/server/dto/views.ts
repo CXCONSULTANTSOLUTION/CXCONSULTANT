@@ -26,6 +26,7 @@ export interface OrderRow {
   orderDate: string;
   followUpDate: string | null;
   balanceDueDate: string | null;
+  submitBy: string | null;
   notes: string | null;
   cancelled: boolean;
   source: 'app' | 'import';
@@ -59,6 +60,7 @@ export function orderView(o: OrderRow, role: Role) {
     orderDate: o.orderDate,
     followUpDate: o.followUpDate,
     balanceDueDate: o.balanceDueDate,
+    submitBy: o.submitBy,
     notes: o.notes,
     cancelled: o.cancelled,
     source: o.source,

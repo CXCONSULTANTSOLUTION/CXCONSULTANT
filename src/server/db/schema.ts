@@ -168,6 +168,8 @@ export const customers = pgTable(
     contact: text('contact'),
     currentPass: text('current_pass'),
     passExpiry: date('pass_expiry'),
+    /** passport validity: a reminder when less than 6 months are left */
+    passportExpiry: date('passport_expiry'),
     ownerUserId: integer('owner_user_id').references(() => users.id),
     erasedAt: ts('erased_at'),
     importKey: text('import_key'),
@@ -238,6 +240,8 @@ export const orders = pgTable(
     followUpDate: date('follow_up_date'),
     /** when the remaining balance should be collected (drives collection reminders) */
     balanceDueDate: date('balance_due_date'),
+    /** 递交时间: when the application must be submitted (reminders 7 days ahead and when overdue) */
+    submitBy: ts('submit_by'),
     notes: text('notes'),
     cancelled: boolean('cancelled').notNull().default(false),
     source: orderSourceEnum('source').notNull().default('app'),

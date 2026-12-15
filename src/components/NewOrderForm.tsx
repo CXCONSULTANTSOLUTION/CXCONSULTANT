@@ -37,7 +37,7 @@ export function NewOrderForm({ isBoss, products, agents, staff, accounts, today 
           let customerId = cust?.id;
           if (!customerId) {
             if (!newCust) throw new Error('请选择或新建客户 Choose or add a customer');
-            const c = await send<Cust>('/api/customers', { name: f.get('cName'), passport: f.get('cPassport') || undefined, contact: f.get('cContact') || null, nationality: f.get('cNat') || null, passExpiry: f.get('cExpiry') || null });
+            const c = await send<Cust>('/api/customers', { name: f.get('cName'), passport: f.get('cPassport') || undefined, contact: f.get('cContact') || null, nationality: f.get('cNat') || null, passExpiry: f.get('cExpiry') || null, passportExpiry: f.get('cPassportExpiry') || null });
             customerId = c.id;
             setCust(c); // so a retry after an order error doesn't create the customer twice
             setNewCust(false);
@@ -45,7 +45,7 @@ export function NewOrderForm({ isBoss, products, agents, staff, accounts, today 
           const body: Record<string, unknown> = {
             customerId, productId: productId ? Number(productId) : null, currency, sellPrice: sell || '0', extraFee: f.get('extraFee') || '0',
             agentId: num(f.get('agentId')), stage: Number(f.get('stage')), orderDate: f.get('orderDate') || undefined,
-            followUpDate: f.get('followUpDate') || null, balanceDueDate: f.get('balanceDueDate') || null, notes: f.get('notes') || null,
+            followUpDate: f.get('followUpDate') || null, balanceDueDate: f.get('balanceDueDate') || null, submitBy: f.get('submitBy') || null, notes: f.get('notes') || null,
           };
           if (isBoss) Object.assign(body, { staffUserId: num(f.get('staffUserId')), cost: f.get('cost') || '0', profitShare: f.get('profitShare') || '0' });
           const { order } = await send<{ order: { id: number } }>('/api/orders', body);
@@ -65,7 +65,8 @@ export function NewOrderForm({ isBoss, products, agents, staff, accounts, today 
             <label>护照号码 Passport<input name="cPassport" placeholder="只保存后 4 位 only last 4 kept" /></label>
             <label>联系方式 Contact<input name="cContact" /></label>
             <label>国籍 Nationality<input name="cNat" defaultValue="CHINA" /></label>
-            <label>准证到期 Pass expiry<input name="cExpiry" type="date" /></label>
+            <label>签证/准证到期 Visa expiry<input name="cExpiry" type="date" /></label>
+            <label>护照有效期 Passport expiry<input name="cPassportExpiry" type="date" /></label>
             <button type="button" className="secondary" onClick={() => setNewCust(false)}>取消</button>
           </div>
         ) : (
@@ -96,6 +97,7 @@ export function NewOrderForm({ isBoss, products, agents, staff, accounts, today 
         <label>开单日期 Date<input name="orderDate" type="date" defaultValue={today} /></label>
         <label>跟进日 Follow-up<input name="followUpDate" type="date" /></label>
         <label>尾款到期 Balance due<input name="balanceDueDate" type="date" /></label>
+        <label>递交时间 Submit by<input name="submitBy" type="datetime-local" /></label>
         <label style={{ flex: 1, minWidth: 200 }}>备注 Notes<input name="notes" /></label>
       </fieldset>
 

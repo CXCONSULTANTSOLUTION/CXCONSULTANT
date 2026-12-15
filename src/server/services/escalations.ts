@@ -77,11 +77,13 @@ export function isOverdue(createdAt: Date, now: Date, slaHours: number, oh: Offi
 function staffScope(user: SessionUser): SQL | undefined {
   if (user.role === 'boss') return undefined;
   if (user.role === 'staff') return or(eq(escalations.createdBy, user.id), eq(orders.staffUserId, user.id));
+  // agents: only the questions they asked themselves
+  if (user.role === 'agent') return eq(escalations.createdBy, user.id);
   return sql`false`;
 }
 
 export async function listEscalations(db: DB, user: SessionUser, opts: { status?: 'open' | 'decided' | 'all'; ids?: number[] } = {}): Promise<EscalationItem[]> {
-  if (user.role !== 'boss' && user.role !== 'staff') throw forbidden();
+  if (user.role !== 'boss' && user.role !== 'staff' && user.role !== 'agent') throw forbidden();
   const conds: (SQL | undefined)[] = [staffScope(user)];
   if (opts.status === 'open') conds.push(eq(escalations.status, 'open'));
   if (opts.status === 'decided') conds.push(sql`${escalations.status} <> 'open'`);
@@ -301,7 +303,7 @@ async function notifyRequester(db: DB, id: number) {
     .innerJoin(users, eq(users.id, escalations.createdBy))
     .where(eq(escalations.id, id))
     .limit(1);
-  if (!row?.chat || row.role === 'boss') return;
+  if (!row?.chat || (row.role !== 'staff' && row.role !== 'agent')) return;
   const asStaff: SessionUser = { id: row.id, name: row.name, username: row.username, role: row.role, staffName: row.staffName, mustChangePassword: false, sessionId: 0 };
   const [e] = await listEscalations(db, asStaff, { ids: [id] });
   if (!e) return;

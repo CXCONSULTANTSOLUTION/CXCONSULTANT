@@ -10,10 +10,12 @@ import { NewReminderForm, ReminderButtons } from '@/components/ReminderControls'
 export const dynamic = 'force-dynamic';
 
 const GROUPS: [ReminderItem['kind'][], string][] = [
+  [['submit'], '递交 Submissions (7 天内 / 已逾期)'],
   [['collection'], '收款 Payment collection'],
   [['follow_up'], '跟进 Follow-ups'],
   [['supplier_payment', 'agent_payout'], '要付的钱 Money to pay out'],
-  [['pass_expiry'], '准证 30 天内到期 Passes expiring within 30 days'],
+  [['pass_expiry'], '签证 3 个月内到期 Visas expiring within 3 months'],
+  [['passport_expiry'], '护照不足 6 个月 Passports with under 6 months left'],
   [['custom'], '其他 Other'],
 ];
 
@@ -44,7 +46,7 @@ export default async function RemindersPage() {
                   <td className="nowrap">{r.orderId ? <Link href={`/orders/${r.orderId}`}>{r.orderNo ?? '订单'}</Link> : ''}</td>
                   <td>{r.staffName ?? ''}</td>
                   <td className="num">{r.currency && r.amount ? money(r.currency, r.amount) : ''}</td>
-                  <td>{r.reminderId ? <ReminderButtons id={r.reminderId} /> : r.orderId ? <Link href={`/orders/${r.orderId}`}>{r.kind === 'collection' ? '去收款 Record payment →' : '更新 Update →'}</Link> : ''}</td>
+                  <td>{r.reminderId ? <ReminderButtons id={r.reminderId} /> : r.orderId ? <Link href={`/orders/${r.orderId}`}>{r.kind === 'collection' ? '去收款 Record payment →' : r.kind === 'submit' ? '已递交就改阶段 Update stage →' : '更新 Update →'}</Link> : ''}</td>
                 </tr>
               ))}</tbody>
             </table></div>
