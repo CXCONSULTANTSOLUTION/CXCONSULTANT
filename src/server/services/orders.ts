@@ -97,6 +97,8 @@ export async function createOrder(db: DB, user: SessionUser, input: z.input<type
     const order = row!;
     await writeAudit(tx, { userId: user.id, entity: 'order', entityId: order.id, action: 'create', after: order, requestId });
     const raised = await raiseOrderEscalations(tx, order.id, user.id, requestId);
+    // the document checklist starts from the product's list
+    if (order.productId) await (await import('./documents')).seedFromProduct(tx, order.id);
     return Object.assign(order, { raisedEscalationIds: raised.map((e) => e.id) });
   });
   await notifyRaised(db, order.raisedEscalationIds);
@@ -320,6 +322,7 @@ export async function updateOrder(db: DB, user: SessionUser, id: number, input: 
     const [after] = await tx.update(orders).set(set).where(eq(orders.id, id)).returning();
     await writeAudit(tx, { userId: user.id, entity: 'order', entityId: id, action: 'update', before, after, requestId });
     const raised = await raiseOrderEscalations(tx, id, user.id, requestId);
+    if (data.productId && data.productId !== before.productId) await (await import('./documents')).seedFromProduct(tx, id);
     return Object.assign(after!, { raisedEscalationIds: raised.map((e) => e.id) });
   });
   await notifyRaised(db, updated.raisedEscalationIds);

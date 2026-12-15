@@ -10,6 +10,8 @@ import { CustomerDocsForm, EditOrderForm, PaymentForm, ReverseButton } from '@/c
 import { customers } from '@/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { EscalateForm } from '@/components/EscalationActions';
+import { DocumentChecklist } from '@/components/DocumentChecklist';
+import { listDocuments } from '@/server/services/documents';
 import { listAccounts } from '@/server/services/money';
 import { todayKL } from '@/server/time';
 import Link from 'next/link';
@@ -30,6 +32,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const accounts = (await listAccounts(db)).filter((a) => a.active).map((a) => ({ id: a.id, name: a.name, currency: a.currency }));
   const formOrder = { id: o.id, currency: o.currency, sellPrice: o.sellPrice, extraFee: o.extraFee, stage: o.stage, followUpDate: o.followUpDate, balanceDueDate: o.balanceDueDate, submitBy: o.submitBy, notes: o.notes, balance: o.balance, cancelled: o.cancelled, ...(isBoss ? { cost: o.cost, profitShare: o.profitShare } : {}) };
   const [docs] = await db.select({ passExpiry: customers.passExpiry, passportExpiry: customers.passportExpiry, currentPass: customers.currentPass }).from(customers).where(eq(customers.id, o.customerId)).limit(1);
+  const docList = await listDocuments(db, user, o.id);
   const submitText = o.submitBy ? new Date(Date.parse(o.submitBy) + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ') : null;
   return (
     <>
@@ -52,6 +55,8 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       </div>
       {canEdit && <p><Link className="btn" href={`/assistant?order=${o.id}`}>💬 AI 帮我回这个客户 AI reply for this customer</Link></p>}
       {canEdit && <><h2>更新订单 Update order</h2><div className="card"><EditOrderForm order={formOrder} isBoss={isBoss} /></div></>}
+      <h2>资料清单 Documents</h2>
+      <div className="card"><DocumentChecklist orderId={o.id} initial={docList} canEdit={canEdit} stage={o.stage} warnMissing={o.source === 'app'} /></div>
       {canEdit && <><h2>客户证件 Customer documents</h2><div className="card"><CustomerDocsForm customerId={o.customerId} passExpiry={docs?.passExpiry ?? null} passportExpiry={docs?.passportExpiry ?? null} currentPass={docs?.currentPass ?? null} /></div></>}
       {canEdit && <><h2>收款 Record a payment</h2><div className="card"><PaymentForm order={formOrder} accounts={accounts} isBoss={isBoss} today={todayKL()} /></div></>}
       {canEdit && <><h2>上报老板 Ask the Boss</h2><div className="card"><EscalateForm orderId={o.id} currency={o.currency} /></div></>}

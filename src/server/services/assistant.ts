@@ -7,7 +7,7 @@
 import { and, asc, desc, eq, ilike, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../db/client';
-import { aiUsage, customers, escalations, files, messages, moneyAccounts, orders, products, settings, users } from '../db/schema';
+import { aiUsage, customers, escalations, files, messages, moneyAccounts, orderDocuments, orders, products, settings, users } from '../db/schema';
 import type { SessionUser } from '../auth/session';
 import { rateLimit } from '../auth/rateLimit';
 import { aiTriggers, type EscalationKind } from '../domain/escalationRules';
@@ -64,6 +64,8 @@ export interface DraftResult {
   customerId: number | null;
   /** an approved Q&A matched this question (used to decide whether to ask "save to knowledge base?") */
   matchedQa: boolean;
+  /** approved Q&A the draft drew on; saved with the sent reply */
+  qaIds: number[];
   escalationIds: number[];
 }
 
@@ -98,8 +100,16 @@ export async function draftReply(db: DB, user: SessionUser, input: z.input<typeo
   const prices: PromptPrice[] = (priceRows.length ? priceRows : allProducts.slice(0, 60)).map((p) => ({ name: p.name, status: p.status, currency: p.currency, approvedPrice: p.approvedPrice, processingTime: p.processingTime, documents: p.documents }));
 
   const kb = await approvedQa(db);
-  const matches = customerText ? topSimilar(customerText, kb, (q) => `${q.question} ${q.answer}`, 20) : [];
+  // answers that have led to a paid order are preferred
+  const matches = customerText
+    ? topSimilar(customerText, kb, (q) => `${q.question} ${q.answer}`, 40)
+        .map((m) => ({ ...m, score: m.score + (m.item.proven ? 0.1 : 0) }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, 20)
+    : [];
   const matchedQa = matches.some((m) => m.score >= 0.5);
+  const usedQaIds = matches.filter((m) => m.score >= 0.4).map((m) => m.item.id);
+  const docs = order ? await db.select({ name: orderDocuments.name, received: orderDocuments.received }).from(orderDocuments).where(eq(orderDocuments.orderId, order.id)) : [];
 
   const history = customer
     ? (
@@ -120,7 +130,7 @@ export async function draftReply(db: DB, user: SessionUser, input: z.input<typeo
     rules: s?.rules ?? [],
     prices,
     qa: matches.map((m) => m.item),
-    order: order ? { productName: order.productName, stage: order.stage } : null,
+    order: order ? { productName: order.productName, stage: order.stage, missingDocs: docs.filter((d) => !d.received).map((d) => d.name), receivedDocs: docs.filter((d) => d.received).map((d) => d.name) } : null,
     history,
     toneSignoff: me?.tone ?? null,
     customerText,
@@ -162,7 +172,7 @@ export async function draftReply(db: DB, user: SessionUser, input: z.input<typeo
     }
   }
   await notifyBossOfEscalations(db, escalationIds);
-  return { draft, orderId: order?.id ?? null, customerId: customer?.id ?? null, matchedQa, escalationIds };
+  return { draft, orderId: order?.id ?? null, customerId: customer?.id ?? null, matchedQa, qaIds: usedQaIds, escalationIds };
 }
 
 export const saveSentSchema = z.object({
@@ -172,6 +182,7 @@ export const saveSentSchema = z.object({
   aiDraft: z.string().max(8000).nullable().optional(),
   sentText: z.string().trim().min(1).max(8000),
   imageFileId: z.number().int().positive().nullable().optional(),
+  qaIds: z.array(z.number().int().positive()).max(20).optional(),
 });
 
 /** "复制并保存": stores the customer message and the reply that was sent, then maybe asks to save to the knowledge base. */
@@ -191,7 +202,7 @@ export async function saveSent(db: DB, user: SessionUser, input: z.input<typeof 
     }
     const [r] = await tx
       .insert(messages)
-      .values({ orderId: order?.id ?? null, customerId: customer?.id ?? null, direction: 'staff', text: null, aiDraft: data.aiDraft ?? null, sentText: data.sentText, createdBy: user.id })
+      .values({ orderId: order?.id ?? null, customerId: customer?.id ?? null, direction: 'staff', text: null, aiDraft: data.aiDraft ?? null, sentText: data.sentText, qaIds: data.qaIds?.length ? data.qaIds : null, createdBy: user.id })
       .returning({ id: messages.id });
     out.push(r!.id);
     await writeAudit(tx, { userId: user.id, entity: 'message', entityId: r!.id, action: 'sent', after: { orderId: order?.id ?? null, customerId: customer?.id ?? null }, requestId });

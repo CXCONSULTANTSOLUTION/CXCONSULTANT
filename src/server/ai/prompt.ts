@@ -19,7 +19,7 @@ export interface PromptInput {
   rules: { id: string; rule: string; standard: string }[];
   prices: PromptPrice[];
   qa: { question: string; answer: string }[];
-  order: { productName: string | null; stage: number } | null;
+  order: { productName: string | null; stage: number; missingDocs?: string[]; receivedDocs?: string[] } | null;
   history: { direction: 'customer' | 'staff'; text: string }[];
   toneSignoff: string | null;
   customerText: string;
@@ -63,7 +63,11 @@ export function buildPrompt(i: PromptInput): { system: string; user: string } {
   ];
   if (i.order) {
     const st = STAGES[i.order.stage] ?? '';
-    parts.push(`【这个订单】产品：${i.order.productName ?? '未定'}；目前阶段：${String(i.order.stage + 1).padStart(2, '0')} ${st}（编号 ${i.order.stage}）`);
+    const docs = [
+      i.order.receivedDocs?.length ? `已收到资料：${i.order.receivedDocs.join('、')}` : '',
+      i.order.missingDocs?.length ? `还缺资料：${i.order.missingDocs.join('、')}` : i.order.receivedDocs?.length ? '资料已经齐了' : '',
+    ].filter(Boolean).join('；');
+    parts.push(`【这个订单】产品：${i.order.productName ?? '未定'}；目前阶段：${String(i.order.stage + 1).padStart(2, '0')} ${st}（编号 ${i.order.stage}）${docs ? `；${docs}` : ''}`);
   }
   if (i.history.length) {
     parts.push('【之前的对话（旧→新）】\n' + i.history.map((m) => `${m.direction === 'customer' ? '客户' : '我们'}：${m.text}`).join('\n'));

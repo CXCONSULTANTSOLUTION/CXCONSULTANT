@@ -94,6 +94,8 @@ export async function recordPayment(db: DB, user: SessionUser, input: z.input<ty
       })
       .returning();
     await writeAudit(tx, { userId: user.id, entity: 'payment', entityId: p!.id, action: 'create', after: p, requestId });
+    // paid in full: the knowledge-base answers used with this customer are "proven"
+    if (data.kind !== 'refund' && d(amount).gte(owed)) await (await import('./knowledge')).markProvenForOrder(tx, order.id);
     return p!;
   });
 }

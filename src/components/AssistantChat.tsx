@@ -18,8 +18,8 @@ type Candidate = { orderId: number; orderNo: string; customerName: string; produ
 type Account = { id: number; name: string; currency: 'RM' | 'RMB' };
 
 type Pending =
-  | { kind: 'draft'; customerText: string; imageFileId: number | null; draft: Draft; reply: string; escalationIds: number[]; applied: string[] }
-  | { kind: 'proposal'; p: Proposal; question: string; answer: string; replace: boolean }
+  | { kind: 'draft'; customerText: string; imageFileId: number | null; draft: Draft; reply: string; escalationIds: number[]; qaIds: number[]; applied: string[] }
+  | { kind: 'proposal'; p: Proposal; question: string; answer: string; replace: boolean; messageId: number | null }
   | { kind: 'payment'; name: string; amount: string | null; candidates: Candidate[]; accounts: Account[] }
   | { kind: 'note'; text: string; tone?: 'ok' | 'error' };
 
@@ -88,8 +88,8 @@ export function AssistantChat({ initial, today, startCustomer, startOrder }: { i
         if (!r.understood) note(r.help);
         else setPending((p) => [...p, { kind: 'payment', name: r.command.name, amount: r.command.amount, candidates: r.candidates, accounts: r.accounts }]);
       } else {
-        const r = await send<{ draft: Draft; escalationIds: number[] }>('/api/assistant/draft', { orderId, customerId: cust?.id ?? null, text: t, imageFileId: image?.id ?? null });
-        setPending((p) => [...p.filter((x) => x.kind !== 'draft'), { kind: 'draft', customerText: r.draft.customer_text || t, imageFileId: image?.id ?? null, draft: r.draft, reply: r.draft.reply, escalationIds: r.escalationIds, applied: [] }]);
+        const r = await send<{ draft: Draft; escalationIds: number[]; qaIds: number[] }>('/api/assistant/draft', { orderId, customerId: cust?.id ?? null, text: t, imageFileId: image?.id ?? null });
+        setPending((p) => [...p.filter((x) => x.kind !== 'draft'), { kind: 'draft', customerText: r.draft.customer_text || t, imageFileId: image?.id ?? null, draft: r.draft, reply: r.draft.reply, escalationIds: r.escalationIds, qaIds: r.qaIds ?? [], applied: [] }]);
       }
       setText('');
       setImage(null);
@@ -107,10 +107,10 @@ export function AssistantChat({ initial, today, startCustomer, startOrder }: { i
   async function copyAndSave(i: number, d: Extract<Pending, { kind: 'draft' }>) {
     try { await navigator.clipboard.writeText(d.reply); } catch { /* clipboard can be blocked in some in-app browsers; the text is still saved */ }
     try {
-      const r = await send<{ proposal: Proposal | null }>('/api/assistant/sent', { orderId, customerId: cust?.id ?? null, customerText: d.customerText, aiDraft: d.draft.reply, sentText: d.reply, imageFileId: d.imageFileId });
+      const r = await send<{ proposal: Proposal | null; messageIds: number[] }>('/api/assistant/sent', { orderId, customerId: cust?.id ?? null, customerText: d.customerText, aiDraft: d.draft.reply, sentText: d.reply, imageFileId: d.imageFileId, qaIds: d.qaIds });
       setPending((p) => {
         const rest = p.filter((_, j) => j !== i);
-        return r.proposal ? [...rest, { kind: 'proposal', p: r.proposal, question: r.proposal.question, answer: r.proposal.answer, replace: !!r.proposal.conflict }] : rest;
+        return r.proposal ? [...rest, { kind: 'proposal', p: r.proposal, question: r.proposal.question, answer: r.proposal.answer, replace: !!r.proposal.conflict, messageId: r.messageIds[r.messageIds.length - 1] ?? null }] : rest;
       });
       if (cust) await loadChat(cust.id);
       note('已复制，去微信/WhatsApp 粘贴发送 Copied — paste it in WeChat/WhatsApp');
@@ -139,7 +139,7 @@ export function AssistantChat({ initial, today, startCustomer, startOrder }: { i
 
   async function saveKb(i: number, k: Extract<Pending, { kind: 'proposal' }>) {
     try {
-      const r = await send<{ status: string; needsBoss: boolean }>('/api/kb', { question: k.question, answer: k.answer, replacesQaId: k.replace && k.p.conflict ? k.p.conflict.id : null });
+      const r = await send<{ status: string; needsBoss: boolean }>('/api/kb', { question: k.question, answer: k.answer, replacesQaId: k.replace && k.p.conflict ? k.p.conflict.id : null, messageId: k.messageId });
       drop(i);
       note(r.needsBoss ? '已交给老板批准（含价格）Sent to the Boss for approval (has a price)' : '已存进知识库，大家的 AI 马上能用 Saved — everyone’s AI uses it now');
     } catch (e) { note((e as Error).message, 'error'); }

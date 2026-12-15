@@ -20,7 +20,7 @@ export default async function KbPage({ searchParams }: { searchParams: Promise<{
   return (
     <>
       <h1>知识库 Knowledge base</h1>
-      <p className="muted">AI 只用这里「已批准」的问答回复客户。含价格、费用、折扣的只有老板能批准。The AI answers only from approved entries. Only the Boss can approve anything with a price.</p>
+      <p className="muted">「✓ 成交过」= 用过这个答案的客户后来付清了，AI 会优先用。AI 只用这里「已批准」的问答回复客户。含价格、费用、折扣的只有老板能批准。The AI answers only from approved entries. Only the Boss can approve anything with a price.</p>
       <div className="card"><KbAdd /></div>
       <form className="inline">
         <input type="hidden" name="status" value={status} />
@@ -35,7 +35,7 @@ export default async function KbPage({ searchParams }: { searchParams: Promise<{
             {items.length === 0 && <tr><td colSpan={5} className="muted">没有 Nothing here</td></tr>}
             {items.map((r) => (
               <tr key={r.id}>
-                <td style={{ minWidth: 200 }}>{r.hasPrice && <span className="badge red" title="含价格 has a price">💰</span>} {r.question}{r.code && <div className="muted">{r.code} {r.category ?? ''}</div>}</td>
+                <td style={{ minWidth: 200 }}>{r.hasPrice && <span className="badge red" title="含价格 has a price">💰</span>} {r.proven && <span className="badge green" title="用这个答案的客户后来付清了 A customer who got this answer went on to pay">✓ 成交过 Proven</span>} {r.question}{r.code && <div className="muted">{r.code} {r.category ?? ''}</div>}</td>
                 <td style={{ minWidth: 260, whiteSpace: 'pre-wrap' }}>{r.answer}</td>
                 <td className="num">{r.timesSeen}</td>
                 <td className="nowrap muted">

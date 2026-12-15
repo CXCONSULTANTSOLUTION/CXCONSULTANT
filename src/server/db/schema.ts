@@ -274,9 +274,10 @@ export const orderDocuments = pgTable(
     name: text('name').notNull(),
     received: boolean('received').notNull().default(false),
     receivedAt: ts('received_at'),
+    receivedBy: integer('received_by'),
     fileId: integer('file_id'),
   },
-  (t) => [index('order_documents_order_idx').on(t.orderId)],
+  (t) => [index('order_documents_order_idx').on(t.orderId), uniqueIndex('order_documents_name_uq').on(t.orderId, t.name)],
 );
 
 export const payments = pgTable(
@@ -316,6 +317,8 @@ export const messages = pgTable(
     imageFileId: integer('image_file_id'),
     aiDraft: text('ai_draft'),
     sentText: text('sent_text'),
+    /** approved Q&A the AI used for this reply (marked "proven" when the order is paid) */
+    qaIds: integer('qa_ids').array(),
     createdBy: integer('created_by'),
     createdAt: ts('created_at').notNull().defaultNow(),
   },

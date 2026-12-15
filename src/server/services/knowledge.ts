@@ -8,7 +8,7 @@ import { and, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import type { DB, DbOrTx } from '../db/client';
-import { aiUsage, qa, users } from '../db/schema';
+import { aiUsage, messages, qa, users } from '../db/schema';
 import type { SessionUser } from '../auth/session';
 import { addedContent, mentionsPrice, redactPersonal, topSimilar } from '../ai/text';
 import { forbidden, HttpError, notFound } from '../http';
@@ -25,7 +25,7 @@ export interface KbProposal {
 }
 
 export async function approvedQa(db: DbOrTx) {
-  return db.select({ id: qa.id, question: qa.question, answer: qa.answer }).from(qa).where(eq(qa.status, 'approved'));
+  return db.select({ id: qa.id, question: qa.question, answer: qa.answer, proven: qa.proven }).from(qa).where(eq(qa.status, 'approved'));
 }
 
 /**
@@ -71,6 +71,12 @@ export async function saveKnowledge(db: DB, user: SessionUser, input: z.input<ty
   const answer = redactPersonal(data.answer);
   const hasPrice = mentionsPrice(question) || mentionsPrice(answer);
   const live = user.role === 'boss' || !hasPrice;
+  // the message link is only kept for the person's own message (it drives the "proven" mark)
+  let messageId = data.messageId ?? null;
+  if (messageId) {
+    const [m] = await db.select({ by: messages.createdBy }).from(messages).where(eq(messages.id, messageId)).limit(1);
+    if (!m || (user.role !== 'boss' && m.by !== user.id)) messageId = null;
+  }
   return db.transaction(async (tx) => {
     if (data.replacesQaId) {
       const [old] = await tx.select({ id: qa.id }).from(qa).where(and(eq(qa.id, data.replacesQaId), eq(qa.status, 'approved'))).limit(1);
@@ -101,7 +107,7 @@ export async function saveKnowledge(db: DB, user: SessionUser, input: z.input<ty
           hasPrice,
           productId: data.productId ?? null,
           replacesQaId: data.replacesQaId ?? null,
-          createdFromMessageId: data.messageId ?? null,
+          createdFromMessageId: messageId,
           createdBy: user.id,
           status: live ? 'approved' : 'suggested',
           decidedBy: live ? user.id : null,
@@ -183,6 +189,7 @@ export async function listKnowledge(db: DB, user: SessionUser, opts: { status?: 
       status: qa.status,
       timesSeen: qa.timesSeen,
       hasPrice: qa.hasPrice,
+      proven: qa.proven,
       replacesQaId: qa.replacesQaId,
       createdAt: qa.createdAt,
       decidedAt: qa.decidedAt,
@@ -236,4 +243,20 @@ export async function proposeBossAnswer(
     needsBoss: false,
     conflict: best && best.score >= 0.6 ? best.item : null,
   };
+}
+
+/**
+ * FR-35: when an order is paid in full, the approved answers used in replies to that customer
+ * (and the answers saved from those replies) are marked "proven" (成交过).
+ */
+export async function markProvenForOrder(tx: DbOrTx, orderId: number): Promise<number> {
+  const r = (await tx.execute(sql`
+    update qa set proven = true
+    where not proven and (
+      id in (select unnest(m.qa_ids) from messages m join orders o on o.id = ${orderId}
+             where m.direction = 'staff' and (m.order_id = o.id or (m.order_id is null and m.customer_id = o.customer_id)))
+      or created_from_message_id in (select m.id from messages m join orders o on o.id = ${orderId}
+             where m.order_id = o.id or (m.order_id is null and m.customer_id = o.customer_id)))
+    returning id`)) as unknown as { id: number }[];
+  return r.length;
 }
