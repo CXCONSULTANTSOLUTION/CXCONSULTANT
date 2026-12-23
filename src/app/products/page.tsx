@@ -18,7 +18,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         <tbody>{items.map((p) => (
           <tr key={p.id}>
             <td>{p.name}</td><td>{p.category ?? ''}</td>
-            <td>{p.status === 'not_offered' ? <span className="badge red">暂停 Not offered</span> : <span className="badge green">可办 Active</span>}</td>
+            <td>{p.status === 'not_offered' ? <span className="badge red">暂停 Not offered</span> : p.status === 'compliance_review' ? <span className="badge amber">合规复核 Under review</span> : <span className="badge green">可办 Active</span>}</td>
             <td className="num">{money(p.currency, p.approvedPrice ?? p.referencePrice)}</td>
             {'referenceCost' in p && <td className="num">{money(p.currency, p.referenceCost as string | null)}</td>}
             <td>{p.processingTime ?? ''}</td><td className="muted">{p.documentsTemplate.join(' + ')}</td>

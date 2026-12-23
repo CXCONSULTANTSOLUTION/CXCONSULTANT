@@ -320,7 +320,7 @@ export interface KbProduct {
   name: string;
   code?: string;
   category?: string;
-  status?: 'active' | 'not_offered';
+  status?: 'active' | 'compliance_review' | 'not_offered';
   kbStatus?: string;
   referenceCost?: number | null;
   referencePrice?: number | null;
@@ -405,8 +405,8 @@ export function parseKnowledgeBase(sheets: Map<string, SheetRows>): {
       code: txt(r[0]) || undefined,
       category: txt(r[3]) || undefined,
       kbStatus,
-      // compliance-review labels are kept as notes only (owner's decision); paused services are not offered
-      status: kbStatus === '暂停服务' || txt(r[4]) === '暂停服务' ? 'not_offered' : 'active',
+      // R05/R06: paused services are not offered; 合规复核 is never quoted and each new order goes to the Boss
+      status: kbStatus === '暂停服务' || txt(r[4]) === '暂停服务' ? 'not_offered' : kbStatus === '合规复核' ? 'compliance_review' : 'active',
       referenceCost: origCost !== null && origCost > 0 ? origCost : null,
       notes: notes.filter(Boolean) as string[],
       source: 'KB/01_原始70项',

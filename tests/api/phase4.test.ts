@@ -6,7 +6,7 @@ import { aiUsage, escalations, jobRuns, messages, moneyAccounts, payments, produ
 import { setAiProvider, type AiRequest } from '@/server/ai/provider';
 import { setTelegramTransport } from '@/server/telegram/send';
 import { listConversations } from '@/server/services/assistant';
-import { createOrder } from '@/server/services/orders';
+import { createOrder, updateOrder } from '@/server/services/orders';
 import { recordPayment } from '@/server/services/payments';
 import { hashToken } from '@/server/auth/tokens';
 import { authTokens } from '@/server/db/schema';
@@ -261,5 +261,18 @@ describe('chat list', () => {
     const items = await listConversations(db, staff.session, 'LIST CUSTOMER');
     expect(items.find((c) => c.id === a)).toMatchObject({ lastText: 'last to A', openOrders: 1 });
     expect(items.find((c) => c.id === b)).toMatchObject({ lastText: 'only from B', openOrders: 0 });
+  });
+});
+
+describe('合规复核 products', () => {
+  it('asks the Boss once for a new order and not again on later edits', async () => {
+    const db = getDb();
+    const [p] = await db.insert(products).values({ name: 'P4 REVIEW', currency: 'RM', approvedPrice: '900', status: 'compliance_review' }).returning();
+    const o = await createOrder(db, staff.session, { customerId: custId, staffUserId: staff.id, productId: p!.id, sellPrice: '900', currency: 'RM', orderDate: '2030-03-01' });
+    const kinds = async () => (await db.select().from(escalations).where(and(eq(escalations.orderId, o.id), eq(escalations.kind, 'compliance')))).length;
+    expect(await kinds()).toBe(1);
+    await db.update(escalations).set({ status: 'approved' }).where(eq(escalations.orderId, o.id));
+    await updateOrder(db, staff.session, o.id, { stage: 1 });
+    expect(await kinds()).toBe(1);
   });
 });

@@ -32,7 +32,7 @@ type ProductPatch = {
   code?: string;
   category?: string;
   currency?: 'RM' | 'RMB';
-  status?: 'active' | 'not_offered';
+  status?: 'active' | 'compliance_review' | 'not_offered';
   referencePrice?: number | null;
   referenceCost?: number | null;
   documents?: string[];
@@ -60,8 +60,9 @@ export function buildProductPatches(
     const p = get(k.name);
     p.code = k.code;
     p.category = k.category;
-    // paused (not offered) wins over active
-    p.status = p.status === 'not_offered' || k.status === 'not_offered' ? 'not_offered' : 'active';
+    // the strictest status wins: paused, then compliance review, then active
+    const seen = [p.status, k.status];
+    p.status = seen.includes('not_offered') ? 'not_offered' : seen.includes('compliance_review') ? 'compliance_review' : 'active';
     if (k.referenceCost) p.referenceCost = k.referenceCost;
     p.notes.push(...k.notes);
   }
@@ -132,7 +133,8 @@ async function upsertProducts(tx: Tx, patches: Map<string, ProductPatch>, stats:
         code: fill(cur.code, p.code),
         category: fill(cur.category, p.category),
         currency: bossEdited ? cur.currency : (p.currency ?? cur.currency),
-        status: bossEdited ? cur.status : (p.status ?? cur.status),
+        // always from the knowledge base: the app has no status control, a Boss edit here is only ever a price
+        status: p.status ?? cur.status,
         referencePrice: fill(cur.referencePrice, money(p.referencePrice)),
         referenceCost: fill(cur.referenceCost, money(p.referenceCost)),
         documentsTemplate: bossEdited && cur.documentsTemplate.length ? cur.documentsTemplate : (p.documents ?? cur.documentsTemplate),

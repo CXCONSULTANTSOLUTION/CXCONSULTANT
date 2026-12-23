@@ -7,7 +7,7 @@
 | 3 | Log in with username + password. Boss sets up accounts. | `/users`. Temporary password shown once; it must be changed at first login. |
 | 4 | Track P&L and cash: **seeing money in and money out is the top priority.** | `/money` (资金流水): in/out per month or day, where money came from, where it went, account balances, CSV. |
 | 5 | **RM is RM, RMB is RMB. Never convert, never add them together.** | There are no exchange rates in the app. Every total is shown once per currency. (The old system added RMB into MYR totals and into the bonus pool.) |
-| 6 | Ignore the compliance flag (personal use). | The KB 合规复核 status is kept in product notes only. Only 暂停服务 makes a product "not offered". |
+| 6 | Follow the knowledge base's 合规复核 mark (changed 2026-12-23; it was ignored before). | Those products import as "compliance review": the AI never quotes them, the new-order form shows no price, and each new order asks the Boss. 暂停服务 still makes a product "not offered". |
 | 7 | Small questions such as "can you guarantee approval?" are answered by staff, **not escalated**. | Phase 4 AI rules: escalate only for no price, a discount over the limit, refunds and real complaints. |
 | 8 | Reminders for payment collection, etc. | Phase 2: balance due date + follow-up date reminders in the app. Phase 4: Telegram. The reminder-hub repo will be checked once Claude can access it. |
 | 9 | Clicking a dashboard number shows the orders behind it. | Owed cards → `/owed` (per customer, unpaid orders). Negative profit → `/orders?negativeProfit=1` with a "why" column, biggest loss first. |

@@ -113,7 +113,7 @@ async function notifyRaised(db: DB, ids: number[]) {
 }
 
 /** Automatic escalations on order save; never duplicates an open one of the same kind. */
-export async function raiseOrderEscalations(tx: DbOrTx, orderId: number, byUserId: number | null, requestId?: string) {
+export async function raiseOrderEscalations(tx: DbOrTx, orderId: number, byUserId: number | null, requestId?: string, productUnchanged = false) {
   const [o] = await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!o) return [];
   const product = o.productId ? (await tx.select().from(products).where(eq(products.id, o.productId)).limit(1))[0] : undefined;
@@ -126,7 +126,8 @@ export async function raiseOrderEscalations(tx: DbOrTx, orderId: number, byUserI
     order: o,
     product: product ? { status: product.status, approvedPrice: product.approvedPrice, currency: product.currency } : null,
     staffDiscountLimit: o.currency === 'RMB' ? (s?.staffDiscountLimitRmb ?? '400') : (s?.staffDiscountLimitRm ?? '200'),
-    openKinds: new Set(open.map((r) => r.kind as EscalationKind)),
+    // compliance is asked once per product choice, not again on every later edit of the order
+    openKinds: new Set([...open.map((r) => r.kind as EscalationKind), ...(productUnchanged ? (['compliance'] as const) : [])]),
   });
   const created = [];
   for (const t of triggered) {
@@ -321,7 +322,7 @@ export async function updateOrder(db: DB, user: SessionUser, id: number, input: 
     }
     const [after] = await tx.update(orders).set(set).where(eq(orders.id, id)).returning();
     await writeAudit(tx, { userId: user.id, entity: 'order', entityId: id, action: 'update', before, after, requestId });
-    const raised = await raiseOrderEscalations(tx, id, user.id, requestId);
+    const raised = await raiseOrderEscalations(tx, id, user.id, requestId, after!.productId === before.productId);
     if (data.productId && data.productId !== before.productId) await (await import('./documents')).seedFromProduct(tx, id);
     return Object.assign(after!, { raisedEscalationIds: raised.map((e) => e.id) });
   });

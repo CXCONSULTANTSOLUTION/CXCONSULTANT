@@ -25,7 +25,7 @@ export default async function NewOrderPage() {
       <NewOrderForm
         isBoss={isBoss}
         today={todayKL()}
-        products={products.filter((p) => p.status !== 'not_offered').map((p) => ({ id: p.id, name: p.name, currency: p.currency, price: p.approvedPrice ?? p.referencePrice, ...('referenceCost' in p ? { cost: p.referenceCost as string | null } : {}) }))}
+        products={products.filter((p) => p.status !== 'not_offered').map((p) => ({ id: p.id, name: p.status === 'compliance_review' ? `⚠️ ${p.name}（合规复核，要问老板）` : p.name, currency: p.currency, price: p.status === 'compliance_review' ? null : (p.approvedPrice ?? p.referencePrice), ...('referenceCost' in p ? { cost: p.referenceCost as string | null } : {}) }))}
         agents={agents.map((a) => ({ id: a.id, name: a.name }))}
         staff={staff.filter((s) => s.name).map((s) => ({ id: s.id, name: s.name! }))}
         accounts={accounts.filter((a) => a.active).map((a) => ({ id: a.id, name: a.name, currency: a.currency }))}
