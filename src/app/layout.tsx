@@ -47,7 +47,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             ].filter(Boolean) as L[]);
             groups = ([
               seesMoney && { key: 'money', label: '财务 Money', items: [['/money', '资金流水 Money'], ['/pnl', '损益 P&L'], ['/settlements', '结算 Settlements'], ['/review', '导入核对 Import review']] as L[] },
-              { key: 'catalog', label: '产品 Catalog', items: ([['/products', '产品 Products'], chats && ['/kb', '知识库 Knowledge']].filter(Boolean) as L[]) },
+              { key: 'catalog', label: '产品 Catalog', items: ([['/products', '产品 Products'], ['/prices', '价目表 Price list'], chats && ['/kb', '知识库 Knowledge']].filter(Boolean) as L[]) },
               { key: 'admin', label: '管理 Admin', badge: chats ? openDecisions : 0, items: ([chats && decisions, ['/exports', '导出 Export'], user.role === 'boss' && ['/users', '账号 Users']].filter(Boolean) as L[]) },
             ].filter(Boolean) as G[]);
           }

@@ -65,6 +65,35 @@ export function EditOrderForm({ order, isBoss }: { order: O; isBoss: boolean }) 
   );
 }
 
+/** 交付与收款确认 Delivery & final-payment confirmation, with a bank-slip reference. */
+export function FulfilmentForm({ order }: { order: { id: number; expectedDeliveryDate: string | null; deliveredAt: string | null; paymentConfirmedAt: string | null; paymentRef: string | null; cancelled: boolean } }) {
+  const m = useMsg();
+  const patch = (body: Record<string, unknown>) => send(`/api/orders/${order.id}/fulfilment`, body, 'PATCH');
+  const day = (iso: string) => new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(0, 10);
+  const fields = (ev: { currentTarget: HTMLButtonElement }) => {
+    const f = new FormData(ev.currentTarget.form!);
+    return { expectedDeliveryDate: f.get('expectedDeliveryDate') || null, paymentRef: f.get('paymentRef') || null };
+  };
+  if (order.cancelled) return <span className="muted">订单已取消 Order cancelled</span>;
+  return (
+    <form className="inline" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); m.run(async () => {
+      await patch({ expectedDeliveryDate: f.get('expectedDeliveryDate') || null, paymentRef: f.get('paymentRef') || null });
+      return '已保存 Saved';
+    }); }}>
+      <label>预计交付 Expected delivery<input name="expectedDeliveryDate" type="date" defaultValue={order.expectedDeliveryDate ?? ''} /></label>
+      <label>银行水单号 Bank slip ref<input name="paymentRef" defaultValue={order.paymentRef ?? ''} size={16} /></label>
+      <button className="secondary">保存 Save</button>
+      {order.deliveredAt
+        ? <span className="ok">✓ 已交付 Delivered {day(order.deliveredAt)} <button type="button" className="secondary" style={{ padding: '2px 8px' }} onClick={() => m.run(async () => { await patch({ delivered: false }); return '已撤销 Undone'; })}>撤销 Undo</button></span>
+        : <button type="button" onClick={(ev) => m.run(async () => { await patch({ ...fields(ev), delivered: true }); return '已标记交付 Marked delivered'; })}>标记已交付 Mark delivered</button>}
+      {order.paymentConfirmedAt
+        ? <span className="ok">✓ 收款已确认 Payment confirmed {day(order.paymentConfirmedAt)} <button type="button" className="secondary" style={{ padding: '2px 8px' }} onClick={() => m.run(async () => { await patch({ paymentConfirmed: false }); return '已撤销 Undone'; })}>撤销 Undo</button></span>
+        : <button type="button" onClick={(ev) => m.run(async () => { await patch({ ...fields(ev), paymentConfirmed: true }); return '收款已确认 Confirmed'; })}>确认收款 Confirm payment</button>}
+      {m.view}
+    </form>
+  );
+}
+
 export function ReverseButton({ paymentId }: { paymentId: number }) {
   const m = useMsg();
   return (

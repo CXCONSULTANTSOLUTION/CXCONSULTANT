@@ -332,6 +332,8 @@ export async function loadAll(
         profitShare: toMoney(o.share),
         stage: o.stage,
         orderDate: o.orderDate,
+        // the current system's payment_confirmed_at (when the balance was confirmed paid)
+        paymentConfirmedAt: o.payDate ? new Date(`${o.payDate}T00:00:00+08:00`) : null,
         notes: o.notes,
         cancelled: o.cancelled,
         source: 'import' as const,

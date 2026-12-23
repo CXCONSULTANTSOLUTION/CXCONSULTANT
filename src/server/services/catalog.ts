@@ -1,4 +1,4 @@
-import { and, asc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type { DB } from '../db/client';
 import { agents, customers, orders, products, suppliers } from '../db/schema';
 import type { SessionUser } from '../auth/session';
@@ -9,6 +9,33 @@ export async function listProducts(db: DB, user: SessionUser, q?: string) {
   const where = q ? ilike(products.name, `%${q}%`) : undefined;
   const rows = await db.select().from(products).where(and(where, sql`${products.mergedIntoId} is null`)).orderBy(asc(products.name));
   return rows.map((p) => productView(p as ProductRow, user.role));
+}
+
+/**
+ * Customer-facing price list: active, un-merged products that have a firm (approved) or
+ * indicative (reference) price. Costs and margins are never selected here.
+ */
+export async function listPriceList(db: DB) {
+  return db
+    .select({
+      id: products.id,
+      name: products.name,
+      category: products.category,
+      currency: products.currency,
+      approvedPrice: products.approvedPrice,
+      referencePrice: products.referencePrice,
+      processingTime: products.processingTime,
+      conditions: products.conditions,
+    })
+    .from(products)
+    .where(
+      and(
+        eq(products.status, 'active'),
+        isNull(products.mergedIntoId),
+        or(isNotNull(products.approvedPrice), isNotNull(products.referencePrice)),
+      ),
+    )
+    .orderBy(asc(products.category), asc(products.name));
 }
 
 /** Staff see a customer when they own it or have an order for it. */

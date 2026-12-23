@@ -32,6 +32,7 @@ export const STAGE_EN = [
 export const MIN_STAGE = 0;
 export const MAX_STAGE = 11;
 export const DEPOSIT_STAGE = 4; // "05 收押金"
+export const DELIVERY_STAGE = 10; // "11 交付收尾"
 
 export function stageLabel(stage: number): string {
   const name = STAGES[stage];

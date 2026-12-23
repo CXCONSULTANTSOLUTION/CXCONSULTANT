@@ -10,7 +10,7 @@ import { d, toMoney } from '../domain/money';
 import { sensitiveTopics } from '../domain/sensitive';
 import { formatOrderNo } from '../domain/numbering';
 import { orderProfit } from '../domain/orderMath';
-import { isValidStage } from '../domain/stages';
+import { DELIVERY_STAGE, isValidStage } from '../domain/stages';
 import { forbidden, HttpError, notFound } from '../http';
 import { todayKL } from '../time';
 import type { OrderRow } from '../dto/views';
@@ -207,6 +207,10 @@ async function selectOrders(db: DbOrTx, where: SQL | undefined, opts: { limit?: 
       balanceDueDate: orders.balanceDueDate,
       submitBy: orders.submitBy,
       applicationNo: orders.applicationNo,
+      expectedDeliveryDate: orders.expectedDeliveryDate,
+      deliveredAt: orders.deliveredAt,
+      paymentConfirmedAt: orders.paymentConfirmedAt,
+      paymentRef: orders.paymentRef,
       notes: orders.notes,
       cancelled: orders.cancelled,
       source: orders.source,
@@ -236,6 +240,8 @@ export function enrichOrders(rows: Awaited<ReturnType<typeof selectOrders>>): Or
     return {
       ...r,
       submitBy: r.submitBy ? r.submitBy.toISOString() : null,
+      deliveredAt: r.deliveredAt ? r.deliveredAt.toISOString() : null,
+      paymentConfirmedAt: r.paymentConfirmedAt ? r.paymentConfirmedAt.toISOString() : null,
       total: total.toFixed(2),
       balance: balance.toFixed(2),
       paid: !r.cancelled && total.greaterThan(0) && balance.lessThanOrEqualTo(0),
@@ -336,6 +342,39 @@ export async function updateOrder(db: DB, user: SessionUser, id: number, input: 
   });
   await notifyRaised(db, updated.raisedEscalationIds);
   return updated;
+}
+
+/**
+ * Delivery and final-payment confirmation (with a bank-slip reference) on an order.
+ * Marking delivered moves the order to the 交付收尾 stage; both markers can be undone.
+ */
+export const fulfilmentSchema = z.object({
+  expectedDeliveryDate: isoDate.nullable().optional(),
+  delivered: z.boolean().optional(),
+  paymentConfirmed: z.boolean().optional(),
+  paymentRef: z.string().trim().max(120).nullable().optional(),
+});
+
+export async function updateFulfilment(db: DB, user: SessionUser, id: number, input: z.input<typeof fulfilmentSchema>, requestId?: string) {
+  if (user.role === 'finance' || user.role === 'agent') throw forbidden();
+  const data = fulfilmentSchema.parse(input);
+  return db.transaction(async (tx) => {
+    const scope = orderScope(user);
+    const [before] = await tx.select().from(orders).where(scope ? and(eq(orders.id, id), scope) : eq(orders.id, id)).for('update').limit(1);
+    if (!before) throw notFound();
+    const set: Partial<typeof orders.$inferInsert> = { updatedAt: new Date(), updatedBy: user.id };
+    if (data.expectedDeliveryDate !== undefined) set.expectedDeliveryDate = data.expectedDeliveryDate;
+    if (data.paymentRef !== undefined) set.paymentRef = data.paymentRef || null;
+    if (data.delivered !== undefined) {
+      set.deliveredAt = data.delivered ? (before.deliveredAt ?? new Date()) : null;
+      set.deliveredBy = data.delivered ? (before.deliveredBy ?? user.id) : null;
+      if (data.delivered && before.stage < DELIVERY_STAGE) set.stage = DELIVERY_STAGE;
+    }
+    if (data.paymentConfirmed !== undefined) set.paymentConfirmedAt = data.paymentConfirmed ? (before.paymentConfirmedAt ?? new Date()) : null;
+    const [after] = await tx.update(orders).set(set).where(eq(orders.id, id)).returning();
+    await writeAudit(tx, { userId: user.id, entity: 'order', entityId: id, action: 'fulfilment', before, after, requestId });
+    return after!;
+  });
 }
 
 /** Staff and Boss create customers. Only the last 4 passport characters are ever stored. */

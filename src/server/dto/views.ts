@@ -28,6 +28,10 @@ export interface OrderRow {
   balanceDueDate: string | null;
   submitBy: string | null;
   applicationNo: string | null;
+  expectedDeliveryDate: string | null;
+  deliveredAt: string | null;
+  paymentConfirmedAt: string | null;
+  paymentRef: string | null;
   notes: string | null;
   cancelled: boolean;
   source: 'app' | 'import';
@@ -63,6 +67,10 @@ export function orderView(o: OrderRow, role: Role) {
     balanceDueDate: o.balanceDueDate,
     submitBy: o.submitBy,
     applicationNo: o.applicationNo,
+    expectedDeliveryDate: o.expectedDeliveryDate,
+    deliveredAt: o.deliveredAt,
+    paymentConfirmedAt: o.paymentConfirmedAt,
+    paymentRef: o.paymentRef,
     notes: o.notes,
     cancelled: o.cancelled,
     source: o.source,

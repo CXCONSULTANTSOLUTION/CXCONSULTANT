@@ -6,7 +6,7 @@ import { HttpError } from '@/server/http';
 import { getOrder } from '@/server/services/orders';
 import { listPaymentsForOrder } from '@/server/services/payments';
 import { money } from '@/components/fmt';
-import { CustomerDocsForm, EditOrderForm, PaymentForm, ReverseButton } from '@/components/OrderActions';
+import { CustomerDocsForm, EditOrderForm, FulfilmentForm, PaymentForm, ReverseButton } from '@/components/OrderActions';
 import { customers } from '@/server/db/schema';
 import { eq } from 'drizzle-orm';
 import { EscalateForm } from '@/components/EscalationActions';
@@ -34,6 +34,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
   const [docs] = await db.select({ nationality: customers.nationality, age: customers.age, ageNotedOn: customers.ageNotedOn, location: customers.location, passExpiry: customers.passExpiry, passportExpiry: customers.passportExpiry, currentPass: customers.currentPass }).from(customers).where(eq(customers.id, o.customerId)).limit(1);
   const docList = await listDocuments(db, user, o.id);
   const submitText = o.submitBy ? new Date(Date.parse(o.submitBy) + 8 * 3600_000).toISOString().slice(0, 16).replace('T', ' ') : null;
+  const klDay = (iso: string | null) => (iso ? new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(0, 10) : null);
+  const deliveredText = klDay(o.deliveredAt);
+  const paymentConfirmedText = klDay(o.paymentConfirmedAt);
   return (
     <>
       <h1>{o.orderNo} · {o.customerName}{o.passportLast4 ? <span className="muted"> (护照尾号 …{o.passportLast4})</span> : null}</h1>
@@ -45,6 +48,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
           <div>开单 Opened: {o.orderDate} · 跟进日 Follow-up: {o.followUpDate ?? '—'} · 尾款到期 Balance due: {o.balanceDueDate ?? '—'}</div>
           <div>递交时间 Submit by: <b>{submitText ?? '—'}</b> · 签证到期 Visa: {docs?.passExpiry ?? '—'} · 护照到期 Passport: {docs?.passportExpiry ?? '—'}</div>
           <div>申请号 Application no.: <b>{o.applicationNo ?? '—'}</b> · 国籍: {docs?.nationality ?? '—'} · 年龄 Age: {docs?.age ?? '—'}{docs?.ageNotedOn ? <span className="muted"> ({docs.ageNotedOn} 记录)</span> : null} · 所在地 Location: {docs?.location ?? '—'}</div>
+          <div>交付 Delivery: {deliveredText ? <b className="ok">已交付 Delivered {deliveredText}</b> : o.expectedDeliveryDate ? <>预计 Expected {o.expectedDeliveryDate}</> : '—'} · 收款确认 Payment: {paymentConfirmedText ? <b className="ok">已确认 Confirmed {paymentConfirmedText}</b> : '—'}{o.paymentRef ? <span className="muted"> · 水单 Slip {o.paymentRef}</span> : null}</div>
           {o.notes && <div className="muted">{o.notes}</div>}
         </div>
         <div className="card stat">
@@ -60,6 +64,7 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
       <div className="card"><DocumentChecklist orderId={o.id} initial={docList} canEdit={canEdit} stage={o.stage} warnMissing={o.source === 'app'} /></div>
       {canEdit && <><h2>客户资料和证件 Customer details and documents</h2><div className="card"><CustomerDocsForm customerId={o.customerId} nationality={docs?.nationality ?? null} age={docs?.age ?? null} location={docs?.location ?? null} passExpiry={docs?.passExpiry ?? null} passportExpiry={docs?.passportExpiry ?? null} currentPass={docs?.currentPass ?? null} /></div></>}
       {canEdit && <><h2>收款 Record a payment</h2><div className="card"><PaymentForm order={formOrder} accounts={accounts} isBoss={isBoss} today={todayKL()} /></div></>}
+      {canEdit && <><h2>交付与收款确认 Delivery &amp; payment confirmation</h2><div className="card"><FulfilmentForm order={{ id: o.id, expectedDeliveryDate: o.expectedDeliveryDate, deliveredAt: o.deliveredAt, paymentConfirmedAt: o.paymentConfirmedAt, paymentRef: o.paymentRef, cancelled: o.cancelled }} /></div></>}
       {canEdit && <><h2>上报老板 Ask the Boss</h2><div className="card"><EscalateForm orderId={o.id} currency={o.currency} /></div></>}
       <h2>收款记录 Payments</h2>
       <div className="tablewrap"><table>

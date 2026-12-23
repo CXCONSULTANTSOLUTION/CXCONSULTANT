@@ -255,6 +255,15 @@ export const orders = pgTable(
     submitBy: ts('submit_by'),
     /** 申请号: the authority's application number */
     applicationNo: text('application_no'),
+    /** 预计交付: when the finished visa/document is expected to be ready (drives a delivery reminder) */
+    expectedDeliveryDate: date('expected_delivery_date'),
+    /** when the finished product was handed to the customer */
+    deliveredAt: ts('delivered_at'),
+    deliveredBy: integer('delivered_by'),
+    /** when the final (balance) payment was confirmed received */
+    paymentConfirmedAt: ts('payment_confirmed_at'),
+    /** bank-transfer slip number / reference for the confirmed payment */
+    paymentRef: text('payment_ref'),
     notes: text('notes'),
     cancelled: boolean('cancelled').notNull().default(false),
     source: orderSourceEnum('source').notNull().default('app'),
