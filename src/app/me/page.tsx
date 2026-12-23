@@ -3,6 +3,7 @@ import { requirePageUser } from '@/server/auth/page';
 import { getDb } from '@/server/db/client';
 import { users } from '@/server/db/schema';
 import { AlertPrefsForm, TelegramLink, ToneForm, WebhookSetup } from '@/components/MySettings';
+import { InstallApp } from '@/components/PwaSetup';
 import { DEFAULT_PREFS } from '@/server/services/liveAlerts';
 
 export const dynamic = 'force-dynamic';
@@ -14,6 +15,8 @@ export default async function MePage() {
   return (
     <>
       <h1>我的设置 My settings · {user.name}</h1>
+      <h2>装到手机 Install on your phone</h2>
+      <div className="card"><p className="muted" style={{ marginTop: 0 }}>装好后手机主屏幕会有一个 CX 图标，打开就是全屏，像普通 app 一样。Adds a CX icon to your home screen that opens full-screen.</p><InstallApp /></div>
       <h2>Telegram 通知 Notifications</h2>
       <div className="card">
         <p className="muted">
