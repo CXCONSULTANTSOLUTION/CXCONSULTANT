@@ -27,7 +27,7 @@ export default async function EscalationsPage({ searchParams }: { searchParams: 
         <div className="card" key={e.id} id={`e${e.id}`} style={e.overdue ? { borderColor: 'var(--out)', borderWidth: 2 } : undefined}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'baseline' }}>
             <b>#{e.id}</b>
-            <span className={`badge ${e.kind === 'complaint' || e.kind === 'refund' ? 'red' : ''}`}>{e.kindLabel}</span>
+            <span className={`badge ${e.kind === 'complaint' || e.kind === 'sensitive' || e.kind === 'refund' ? 'red' : ''}`}>{e.kindLabel}</span>
             {e.overdue && <span className="badge red">超时 Overdue · {e.ageHours}h</span>}
             {e.status !== 'open' && <span className={`badge ${e.status === 'rejected' ? 'red' : 'green'}`}>{STATUS_LABELS[e.status]}</span>}
             {e.orderId ? <Link href={`/orders/${e.orderId}`}>{e.orderNo} · {e.customerName} · {e.productName ?? ''}</Link> : <span className="muted">没有订单 No order</span>}

@@ -384,12 +384,20 @@ export function parseProjectTab(rows: SheetRows | undefined): KbProduct[] {
   return out;
 }
 
+export const KB_REFERENCE_SHEETS = ['05_资料清单', '06_历史通告', '09_版本更新'] as const;
+export interface KbSheet {
+  sheet: string;
+  header: string[];
+  rows: string[][];
+}
+
 export function parseKnowledgeBase(sheets: Map<string, SheetRows>): {
   products: KbProduct[];
   details: KbProduct[];
   prices: KbProduct[];
   qa: KbQa[];
   rules: KbRule[];
+  sheets: KbSheet[];
 } {
   const products: KbProduct[] = [];
   for (const r of (sheets.get('01_原始70项') ?? []).slice(1)) {
@@ -457,7 +465,16 @@ export function parseKnowledgeBase(sheets: Map<string, SheetRows>): {
     if (!/^R\d+/.test(id)) continue;
     rules.push({ id, rule: txt(r[1]), standard: txt(r[2]) });
   }
-  return { products, details, prices, qa, rules };
+  const ref: KbSheet[] = [];
+  for (const sheet of KB_REFERENCE_SHEETS) {
+    const [head, ...body] = sheets.get(sheet) ?? [];
+    if (!head) continue;
+    const header = head.map((c) => txt(c));
+    // a row needs its first cell; sheet 09 ends with an empty template row
+    const rows = body.map((r) => header.map((_, i) => txt(r[i]))).filter((r) => r[0]);
+    ref.push({ sheet, header, rows });
+  }
+  return { products, details, prices, qa, rules, sheets: ref };
 }
 
 export { cleanPartyName, cleanStaffName };

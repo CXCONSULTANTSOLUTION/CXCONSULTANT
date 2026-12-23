@@ -15,6 +15,13 @@ export interface PromptPrice {
   documents?: string[];
 }
 
+/** a past reply: what the AI drafted (null when sent as drafted) and what staff really sent */
+export interface PromptExample {
+  question: string;
+  draft: string | null;
+  sent: string;
+}
+
 export interface PromptInput {
   rules: { id: string; rule: string; standard: string }[];
   prices: PromptPrice[];
@@ -22,6 +29,11 @@ export interface PromptInput {
   order: { productName: string | null; stage: number; missingDocs?: string[]; receivedDocs?: string[] } | null;
   history: { direction: 'customer' | 'staff'; text: string }[];
   toneSignoff: string | null;
+  /** overstay / blacklist / arrest topics found in the message */
+  sensitive?: string[];
+  examples?: PromptExample[];
+  /** sheet 05: documents by type of case, for reference */
+  documentGuide?: string[];
   customerText: string;
   hasImage: boolean;
 }
@@ -32,7 +44,7 @@ const BASE_RULES = `你是 CX Solutions（马来西亚签证/准证代办）的�
 2. 绝对不透露成本、代理、分成、利润或任何内部价格。只可以报"价格表"里有批准价格的产品。
 3. 不猜金额、办理时间、政策或退款。
 4. 不保证一定获批、不保证速度、不保证入境。客户问"能不能保证批"这类问题，你直接礼貌地解释没有人能保证结果、我们会把资料做好；这类问题不需要上报（escalate=false）。
-5. 只在这些情况 escalate=true：产品没有批准价格、产品合规复核中或暂停服务、客户要求折扣或减价、客户要求退款、真正的投诉（tone=complaint）、你确实不知道答案。
+5. 只在这些情况 escalate=true：产品没有批准价格、产品合规复核中或暂停服务、客户要求折扣或减价、客户要求退款、真正的投诉（tone=complaint）、逾期/黑名单/被捕/诉讼/被拒签等敏感个案、你确实不知道答案。敏感个案不要给办法、不要说能不能办，只礼貌地说负责人会亲自跟进。
 6. 产品没有批准价格、合规复核中或暂停服务：不报价，说同事会确认。
 7. 不要在聊天里要护照号码或护照扫描件；需要资料时说同事会安排安全的方式提交。
 8. 用客户的语言回复（中文/English/Bahasa Melayu）。简短、亲切、纯文本，不要 markdown，不要列太长的清单。
@@ -69,9 +81,17 @@ export function buildPrompt(i: PromptInput): { system: string; user: string } {
     ].filter(Boolean).join('；');
     parts.push(`【这个订单】产品：${i.order.productName ?? '未定'}；目前阶段：${String(i.order.stage + 1).padStart(2, '0')} ${st}（编号 ${i.order.stage}）${docs ? `；${docs}` : ''}`);
   }
+  if (i.documentGuide?.length) parts.push('【各类业务的资料要求（参考，以同事确认为准）】\n' + i.documentGuide.join('\n'));
+  if (i.examples?.length) {
+    parts.push(
+      '【同事以前的回复（只学语气、长短和处理方式；里面的价格、时间、政策不能当资料用）】\n' +
+        i.examples.map((e) => `客户：${e.question}\n${e.draft ? `AI 草稿：${e.draft}\n同事改成：${e.sent}` : `同事发出：${e.sent}`}`).join('\n\n'),
+    );
+  }
   if (i.history.length) {
     parts.push('【之前的对话（旧→新）】\n' + i.history.map((m) => `${m.direction === 'customer' ? '客户' : '我们'}：${m.text}`).join('\n'));
   }
+  if (i.sensitive?.length) parts.push(`【注意】这是敏感个案（${i.sensitive.join('、')}），已经上报老板：按规则 5 回复，escalate=true。`);
   parts.push(`【客户最新消息】\n${i.customerText || (i.hasImage ? '（见截图）' : '')}`);
   return { system, user: parts.join('\n\n') };
 }

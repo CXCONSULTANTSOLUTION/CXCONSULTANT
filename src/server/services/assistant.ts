@@ -4,13 +4,14 @@
  * prices, approved Q&A, the order's product and stage, and this customer's own recent messages,
  * with phone, passport and IC numbers removed. Never cost, agent share, profit or other customers.
  */
-import { and, asc, desc, eq, ilike, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ilike, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { DB } from '../db/client';
-import { aiUsage, customers, escalations, files, messages, moneyAccounts, orderDocuments, orders, products, settings, users } from '../db/schema';
+import { aiUsage, customers, escalations, files, kbSheets, messages, moneyAccounts, orderDocuments, orders, products, settings, users } from '../db/schema';
 import type { SessionUser } from '../auth/session';
 import { rateLimit } from '../auth/rateLimit';
-import { aiTriggers, type EscalationKind } from '../domain/escalationRules';
+import { aiTriggers, type EscalationKind, type TriggeredEscalation } from '../domain/escalationRules';
+import { sensitiveTopics } from '../domain/sensitive';
 import { buildPrompt, DRAFT_JSON_SCHEMA, parseDraft, type Draft, type PromptPrice } from '../ai/prompt';
 import { getAiProvider } from '../ai/provider';
 import { parseCommand } from '../ai/command';
@@ -21,6 +22,7 @@ import { customerScope } from './catalog';
 import { getOrder, orderScope } from './orders';
 import { approvedQa, proposeFromChat } from './knowledge';
 import { notifyBossOfEscalations } from './escalations';
+import { replyExamples } from './learning';
 
 const canUse = (u: SessionUser) => u.role === 'boss' || u.role === 'staff';
 
@@ -126,7 +128,11 @@ export async function draftReply(db: DB, user: SessionUser, input: z.input<typeo
     : [];
 
   const [me] = await db.select({ tone: users.toneSignoff }).from(users).where(eq(users.id, user.id)).limit(1);
+  const [guide] = await db.select({ rows: kbSheets.rows }).from(kbSheets).where(eq(kbSheets.sheet, '05_资料清单')).limit(1);
   const prompt = buildPrompt({
+    sensitive: sensitiveTopics(customerText),
+    examples: customerText ? await replyExamples(db, user.id, customerText) : [],
+    documentGuide: (guide?.rows ?? []).map((r) => `- ${r[0]}（${r[1]}）：${r[2]}${r[4] ? `；${r[4]}` : ''}`),
     rules: s?.rules ?? [],
     prices,
     qa: matches.map((m) => m.item),
@@ -155,15 +161,28 @@ export async function draftReply(db: DB, user: SessionUser, input: z.input<typeo
   draft.customer_text = redactPersonal(draft.customer_text || data.text, names);
 
   // FR-29: escalate / complaint → escalation (never a duplicate open one on the same order)
+  // the screenshot's text is only known now, so the fixed words are checked on what the AI read as well
+  const escalationIds = await raiseFromChat(db, user, order, customer, draft.customer_text, { escalate: draft.escalate, escalateReason: draft.escalate_reason, tone: draft.tone, sensitive: sensitiveTopics(data.text, draft.customer_text) }, requestId);
+  return { draft, orderId: order?.id ?? null, customerId: customer?.id ?? null, matchedQa, qaIds: usedQaIds, escalationIds };
+}
+
+/** Raises what a customer message calls for (never a duplicate open one) and tells the Boss. */
+async function raiseFromChat(db: DB, user: SessionUser, order: { id: number } | null, customer: { name: string } | null, text: string, ai: Parameters<typeof aiTriggers>[0], requestId?: string): Promise<number[]> {
   const open = order
     ? await db.select({ kind: escalations.kind }).from(escalations).where(and(eq(escalations.orderId, order.id), eq(escalations.status, 'open')))
     : [];
-  const triggered = aiTriggers({ escalate: draft.escalate, escalateReason: draft.escalate_reason, tone: draft.tone }, new Set(open.map((o) => o.kind as EscalationKind)));
+  const triggered: TriggeredEscalation[] = aiTriggers(ai, new Set(open.map((o) => o.kind as EscalationKind)));
   const escalationIds: number[] = [];
+  const note = `客户：${text.slice(0, 1500)}${customer ? `（${customer.name}）` : ''}`;
   for (const t of triggered) {
+    if (!order && t.kind === 'sensitive') {
+      // no order to attach it to: drafting the same message again must not ask twice
+      const [same] = await db.select({ id: escalations.id }).from(escalations).where(and(isNull(escalations.orderId), eq(escalations.kind, t.kind), eq(escalations.status, 'open'), eq(escalations.note, note))).limit(1);
+      if (same) continue;
+    }
     const [e] = await db
       .insert(escalations)
-      .values({ orderId: order?.id ?? null, kind: t.kind, reason: t.reason, ask: t.ask, note: `客户：${draft.customer_text.slice(0, 1500)}${customer ? `（${customer.name}）` : ''}`, createdBy: user.id })
+      .values({ orderId: order?.id ?? null, kind: t.kind, reason: t.reason, ask: t.ask, note, createdBy: user.id })
       .onConflictDoNothing()
       .returning();
     if (e) {
@@ -172,7 +191,7 @@ export async function draftReply(db: DB, user: SessionUser, input: z.input<typeo
     }
   }
   await notifyBossOfEscalations(db, escalationIds);
-  return { draft, orderId: order?.id ?? null, customerId: customer?.id ?? null, matchedQa, qaIds: usedQaIds, escalationIds };
+  return escalationIds;
 }
 
 export const saveSentSchema = z.object({
@@ -208,6 +227,9 @@ export async function saveSent(db: DB, user: SessionUser, input: z.input<typeof 
     await writeAudit(tx, { userId: user.id, entity: 'message', entityId: r!.id, action: 'sent', after: { orderId: order?.id ?? null, customerId: customer?.id ?? null }, requestId });
     return out;
   });
+  // a reply written without an AI draft was not checked yet
+  const topics = data.aiDraft ? [] : sensitiveTopics(data.customerText);
+  if (topics.length) await raiseFromChat(db, user, order, customer, redactPersonal(data.customerText, names), { escalate: false, tone: 'normal', sensitive: topics }, requestId);
   const proposal = await proposeFromChat(db, user, { customerText: data.customerText, aiDraft: data.aiDraft ?? null, sentText: data.sentText, customerName: customer?.name });
   return { messageIds: ids, proposal };
 }

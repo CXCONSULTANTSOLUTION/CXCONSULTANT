@@ -50,6 +50,13 @@
       "when": 1798014143548,
       "tag": "0006_compliance_review",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798015143220,
+      "tag": "0007_kb_sheets_fields",
+      "breakpoints": true
     }
   ]
 }

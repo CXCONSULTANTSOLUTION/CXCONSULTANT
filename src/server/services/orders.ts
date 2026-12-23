@@ -7,6 +7,7 @@ import type { SessionUser } from '../auth/session';
 import { canSeeCost } from '../auth/api';
 import { orderSaveTriggers, type EscalationKind } from '../domain/escalationRules';
 import { d, toMoney } from '../domain/money';
+import { sensitiveTopics } from '../domain/sensitive';
 import { formatOrderNo } from '../domain/numbering';
 import { orderProfit } from '../domain/orderMath';
 import { isValidStage } from '../domain/stages';
@@ -24,6 +25,8 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 /** 'YYYY-MM-DDTHH:mm' as typed in Kuala Lumpur → the exact moment */
 const klDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, '时间格式不对 Invalid date/time').transform((v) => new Date(`${v}:00+08:00`));
 
+const applicationNo = z.string().trim().max(60).nullable().optional();
+
 export const createOrderSchema = z.object({
   customerId: z.number().int().positive(),
   productId: z.number().int().positive().nullable().optional(),
@@ -40,6 +43,7 @@ export const createOrderSchema = z.object({
   followUpDate: isoDate.nullable().optional(),
   balanceDueDate: isoDate.nullable().optional(),
   submitBy: klDateTime.nullable().optional(),
+  applicationNo: applicationNo,
   notes: z.string().max(2000).nullable().optional(),
 });
 
@@ -88,6 +92,7 @@ export async function createOrder(db: DB, user: SessionUser, input: z.input<type
         followUpDate: data.followUpDate ?? null,
         balanceDueDate: data.balanceDueDate ?? null,
         submitBy: data.submitBy ?? null,
+        applicationNo: data.applicationNo || null,
         notes: data.notes ?? null,
         source: 'app',
         createdBy: user.id,
@@ -113,7 +118,7 @@ async function notifyRaised(db: DB, ids: number[]) {
 }
 
 /** Automatic escalations on order save; never duplicates an open one of the same kind. */
-export async function raiseOrderEscalations(tx: DbOrTx, orderId: number, byUserId: number | null, requestId?: string, productUnchanged = false) {
+export async function raiseOrderEscalations(tx: DbOrTx, orderId: number, byUserId: number | null, requestId?: string, unchanged: { product?: boolean; notes?: boolean } = {}) {
   const [o] = await tx.select().from(orders).where(eq(orders.id, orderId)).limit(1);
   if (!o) return [];
   const product = o.productId ? (await tx.select().from(products).where(eq(products.id, o.productId)).limit(1))[0] : undefined;
@@ -126,8 +131,9 @@ export async function raiseOrderEscalations(tx: DbOrTx, orderId: number, byUserI
     order: o,
     product: product ? { status: product.status, approvedPrice: product.approvedPrice, currency: product.currency } : null,
     staffDiscountLimit: o.currency === 'RMB' ? (s?.staffDiscountLimitRmb ?? '400') : (s?.staffDiscountLimitRm ?? '200'),
-    // compliance is asked once per product choice, not again on every later edit of the order
-    openKinds: new Set([...open.map((r) => r.kind as EscalationKind), ...(productUnchanged ? (['compliance'] as const) : [])]),
+    // compliance and sensitive cases are asked once per product/notes, not again on every later edit of the order
+    openKinds: new Set([...open.map((r) => r.kind as EscalationKind), ...(unchanged.product ? (['compliance'] as const) : [])]),
+    sensitive: sensitiveTopics(unchanged.product ? null : product?.name, unchanged.notes ? null : o.notes),
   });
   const created = [];
   for (const t of triggered) {
@@ -200,6 +206,7 @@ async function selectOrders(db: DbOrTx, where: SQL | undefined, opts: { limit?: 
       followUpDate: orders.followUpDate,
       balanceDueDate: orders.balanceDueDate,
       submitBy: orders.submitBy,
+      applicationNo: orders.applicationNo,
       notes: orders.notes,
       cancelled: orders.cancelled,
       source: orders.source,
@@ -245,7 +252,7 @@ export async function listOrders(db: DB, user: SessionUser, input: Record<string
   if (f.q) {
     const like = `%${f.q.replace(/[\\%_]/g, (m) => '\\' + m)}%`;
     conds.push(
-      sql`(${customers.name} ilike ${like} or ${orders.orderNo} ilike ${like} or ${products.name} ilike ${like} or ${agents.name} ilike ${like} or ${staffUser.staffName} ilike ${like})`,
+      sql`(${customers.name} ilike ${like} or ${orders.orderNo} ilike ${like} or ${orders.applicationNo} ilike ${like} or ${products.name} ilike ${like} or ${agents.name} ilike ${like} or ${staffUser.staffName} ilike ${like})`,
     );
   }
   if (f.stage !== undefined) conds.push(eq(orders.stage, f.stage));
@@ -294,6 +301,7 @@ export const updateOrderSchema = z.object({
   followUpDate: isoDate.nullable().optional(),
   balanceDueDate: isoDate.nullable().optional(),
   submitBy: klDateTime.nullable().optional(),
+  applicationNo: applicationNo,
   notes: z.string().max(2000).nullable().optional(),
   // Boss only:
   cost: nonNegMoney.optional(),
@@ -322,7 +330,7 @@ export async function updateOrder(db: DB, user: SessionUser, id: number, input: 
     }
     const [after] = await tx.update(orders).set(set).where(eq(orders.id, id)).returning();
     await writeAudit(tx, { userId: user.id, entity: 'order', entityId: id, action: 'update', before, after, requestId });
-    const raised = await raiseOrderEscalations(tx, id, user.id, requestId, after!.productId === before.productId);
+    const raised = await raiseOrderEscalations(tx, id, user.id, requestId, { product: after!.productId === before.productId, notes: after!.notes === before.notes });
     if (data.productId && data.productId !== before.productId) await (await import('./documents')).seedFromProduct(tx, id);
     return Object.assign(after!, { raisedEscalationIds: raised.map((e) => e.id) });
   });
@@ -331,10 +339,15 @@ export async function updateOrder(db: DB, user: SessionUser, id: number, input: 
 }
 
 /** Staff and Boss create customers. Only the last 4 passport characters are ever stored. */
+const age = z.number().int().min(0).max(120).nullable().optional();
+const location = z.string().trim().max(100).nullable().optional();
+
 export const createCustomerSchema = z.object({
   name: z.string().trim().min(1).max(100).transform((s) => s.toUpperCase()),
   passport: z.string().trim().max(20).optional(),
   nationality: z.string().trim().max(50).nullable().optional(),
+  age,
+  location,
   contact: z.string().trim().max(100).nullable().optional(),
   passExpiry: isoDate.nullable().optional(),
   passportExpiry: isoDate.nullable().optional(),
@@ -347,7 +360,7 @@ export async function createCustomer(db: DB, user: SessionUser, input: z.input<t
   if (last4 !== null && last4.length !== 4) throw new HttpError(400, '护照号码至少 4 位 Passport needs at least 4 characters');
   const [c] = await db
     .insert(customers)
-    .values({ name: data.name, passportLast4: last4, nationality: data.nationality ?? null, contact: data.contact ?? null, passExpiry: data.passExpiry ?? null, passportExpiry: data.passportExpiry ?? null, ownerUserId: user.role === 'staff' ? user.id : null })
+    .values({ name: data.name, passportLast4: last4, nationality: data.nationality ?? null, age: data.age ?? null, ageNotedOn: data.age != null ? todayKL() : null, location: data.location || null, contact: data.contact ?? null, passExpiry: data.passExpiry ?? null, passportExpiry: data.passportExpiry ?? null, ownerUserId: user.role === 'staff' ? user.id : null })
     .returning({ id: customers.id, name: customers.name, passportLast4: customers.passportLast4 });
   await writeAudit(db, { userId: user.id, entity: 'customer', entityId: c!.id, action: 'create', after: c, requestId });
   return c!;
@@ -357,6 +370,8 @@ export async function createCustomer(db: DB, user: SessionUser, input: z.input<t
 export const updateCustomerSchema = z.object({
   contact: z.string().trim().max(100).nullable().optional(),
   nationality: z.string().trim().max(50).nullable().optional(),
+  age,
+  location,
   currentPass: z.string().trim().max(100).nullable().optional(),
   passExpiry: isoDate.nullable().optional(),
   passportExpiry: isoDate.nullable().optional(),
@@ -369,7 +384,8 @@ export async function updateCustomer(db: DB, user: SessionUser, id: number, inpu
   return db.transaction(async (tx) => {
     const [before] = await tx.select().from(customers).where(and(eq(customers.id, id), customerScope(user), sql`${customers.erasedAt} is null`)).for('update').limit(1);
     if (!before) throw notFound();
-    const [after] = await tx.update(customers).set(data).where(eq(customers.id, id)).returning();
+    const noted = data.age !== undefined && data.age !== before.age ? { ageNotedOn: data.age === null ? null : todayKL() } : {};
+    const [after] = await tx.update(customers).set({ ...data, ...noted }).where(eq(customers.id, id)).returning();
     await writeAudit(tx, { userId: user.id, entity: 'customer', entityId: id, action: 'update', before, after, requestId });
     return after!;
   });

@@ -8,13 +8,13 @@
  */
 import { eq, isNotNull, like, sql } from 'drizzle-orm';
 import type { DB, Tx } from '../db/client';
-import { agents, auditLog, customers, orders, payments, products, qa, settings, suppliers, users } from '../db/schema';
+import { agents, auditLog, customers, orders, payments, products, qa, settings, suppliers, users, kbSheets } from '../db/schema';
 import { d, toMoney } from '../domain/money';
 import { importReceiptNo } from '../domain/numbering';
 import { nextOrderNo } from '../services/orders';
 import { nameKey } from './normalize';
 import type { NameMap } from './namemap';
-import type { KbProduct, KbQa, KbRule, SourceOrder } from './sources';
+import type { KbProduct, KbQa, KbRule, KbSheet, SourceOrder } from './sources';
 
 export interface LoadStats {
   products: { created: number; updated: number; keptBossEdits: number };
@@ -170,7 +170,7 @@ async function upsertParties(tx: Tx, table: typeof agents | typeof suppliers, al
 
 export async function loadAll(
   db: DB,
-  input: { orders: SourceOrder[]; kb01: KbProduct[]; project: KbProduct[]; details: KbProduct[]; prices: KbProduct[]; qa: KbQa[]; rules: KbRule[] },
+  input: { orders: SourceOrder[]; kb01: KbProduct[]; project: KbProduct[]; details: KbProduct[]; prices: KbProduct[]; qa: KbQa[]; rules: KbRule[]; sheets?: KbSheet[] },
   map: NameMap,
   canonical: Map<string, string>,
   runBy: string,
@@ -351,6 +351,10 @@ export async function loadAll(
     if (input.rules.length) {
       await tx.update(settings).set({ aiRules: input.rules }).where(eq(settings.id, 1));
       stats.rules = input.rules.length;
+    }
+    for (const s of input.sheets ?? []) {
+      const set = { header: s.header, rows: s.rows, updatedAt: new Date() };
+      await tx.insert(kbSheets).values({ sheet: s.sheet, ...set }).onConflictDoUpdate({ target: kbSheets.sheet, set });
     }
     await tx.insert(auditLog).values({ userId: null, entity: 'import', action: 'run', after: stats as unknown as object, requestId: runBy });
   });

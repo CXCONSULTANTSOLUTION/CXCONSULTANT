@@ -31,6 +31,7 @@ export const KIND_LABELS: Record<EscalationKind, string> = {
   refund: '退款 Refund',
   ai_flag: 'AI 上报 AI flag',
   complaint: '投诉 Complaint',
+  sensitive: '敏感个案 Sensitive case',
 };
 
 export const STATUS_LABELS = {

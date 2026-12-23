@@ -11,7 +11,8 @@ export type EscalationKind =
   | 'negative_profit'
   | 'refund'
   | 'ai_flag'
-  | 'complaint';
+  | 'complaint'
+  | 'sensitive';
 
 export interface TriggerInput {
   order: OrderMoney;
@@ -20,6 +21,8 @@ export interface TriggerInput {
   staffDiscountLimit: MoneyInput;
   /** kinds that already have an OPEN escalation for this order (never duplicated) */
   openKinds: ReadonlySet<EscalationKind>;
+  /** overstay / blacklist / arrest topics found in the order's product name and notes */
+  sensitive?: string[];
 }
 
 export interface TriggeredEscalation {
@@ -37,6 +40,8 @@ export function orderSaveTriggers(input: TriggerInput): TriggeredEscalation[] {
     if (!openKinds.has(e.kind) && !out.some((x) => x.kind === e.kind)) out.push(e);
   };
   if (order.cancelled) return out;
+
+  if (input.sensitive?.length) add(sensitiveEscalation(input.sensitive));
 
   if (product) {
     if (product.status === 'compliance_review') {
@@ -71,13 +76,19 @@ export function orderSaveTriggers(input: TriggerInput): TriggeredEscalation[] {
   return out;
 }
 
+export function sensitiveEscalation(topics: string[]): TriggeredEscalation {
+  return { kind: 'sensitive', reason: `敏感个案 Sensitive case: ${topics.join('、')}`, ask: '请老板决定怎么处理 Please decide how to handle this' };
+}
+
 /** AI result → escalation (FR-29). */
-export function aiTriggers(ai: { escalate: boolean; escalateReason?: string | null; tone: 'normal' | 'complaint' }, openKinds: ReadonlySet<EscalationKind>): TriggeredEscalation[] {
+export function aiTriggers(ai: { escalate: boolean; escalateReason?: string | null; tone: 'normal' | 'complaint'; sensitive?: string[] }, openKinds: ReadonlySet<EscalationKind>): TriggeredEscalation[] {
   const out: TriggeredEscalation[] = [];
   if (ai.tone === 'complaint' && !openKinds.has('complaint')) {
     out.push({ kind: 'complaint', reason: '客户投诉或语气不满 Customer complaint / angry tone', ask: '请老板处理 Please handle' });
   }
-  if (ai.escalate && !openKinds.has('ai_flag')) {
+  if (ai.sensitive?.length) {
+    if (!openKinds.has('sensitive')) out.push(sensitiveEscalation(ai.sensitive));
+  } else if (ai.escalate && !openKinds.has('ai_flag')) {
     out.push({ kind: 'ai_flag', reason: ai.escalateReason?.trim() || 'AI 建议上报 AI suggests escalation', ask: '请确认回复口径 Please confirm the reply' });
   }
   return out;

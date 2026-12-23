@@ -1,21 +1,25 @@
 import Link from 'next/link';
 import { requirePageUser } from '@/server/auth/page';
+import { asc } from 'drizzle-orm';
+import { kbSheets } from '@/server/db/schema';
 import { getDb } from '@/server/db/client';
 import { aiUsageThisMonth, listKnowledge } from '@/server/services/knowledge';
 import { KbAdd, KbDecide } from '@/components/KbActions';
 
 export const dynamic = 'force-dynamic';
 
-export default async function KbPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string }> }) {
+export default async function KbPage({ searchParams }: { searchParams: Promise<{ status?: string; q?: string; sheet?: string }> }) {
   const user = await requirePageUser(['boss', 'staff']);
   const sp = await searchParams;
   const isBoss = user.role === 'boss';
   const want = sp.status === 'approved' || sp.status === 'rejected' || sp.status === 'suggested' ? sp.status : isBoss ? 'suggested' : 'approved';
   const db = getDb();
+  const sheets = await db.select().from(kbSheets).orderBy(asc(kbSheets.sheet));
+  const sheet = sheets.find((s) => s.sheet === sp.sheet);
   const { items, counts, status } = await listKnowledge(db, user, { status: want, q: sp.q?.slice(0, 100) });
   const usage = isBoss ? await aiUsageThisMonth(db, user) : [];
   const tab = (s: string, label: string) => (
-    <Link href={`/kb?status=${s}${sp.q ? `&q=${encodeURIComponent(sp.q)}` : ''}`} className={status === s ? 'badge' : ''}>{label}{isBoss && counts[s] !== undefined ? ` (${counts[s]})` : ''}</Link>
+    <Link href={`/kb?status=${s}${sp.q ? `&q=${encodeURIComponent(sp.q)}` : ''}`} className={!sheet && status === s ? 'badge' : ''}>{label}{isBoss && counts[s] !== undefined ? ` (${counts[s]})` : ''}</Link>
   );
   return (
     <>
@@ -26,9 +30,18 @@ export default async function KbPage({ searchParams }: { searchParams: Promise<{
         <input type="hidden" name="status" value={status} />
         <label>搜索 Search<input name="q" defaultValue={sp.q ?? ''} /></label>
         <button className="secondary">找 Find</button>
-        <span>{isBoss ? tab('suggested', '待批 Waiting') : tab('suggested', '我建议的 My suggestions')} · {tab('approved', '已批准 Approved')}{isBoss && <> · {tab('rejected', '已拒绝/撤销 Rejected')}</>}</span>
+        <span>{isBoss ? tab('suggested', '待批 Waiting') : tab('suggested', '我建议的 My suggestions')} · {tab('approved', '已批准 Approved')}{isBoss && <> · {tab('rejected', '已拒绝/撤销 Rejected')}</>}{sheets.map((s) => <span key={s.sheet}> · <Link href={`/kb?sheet=${encodeURIComponent(s.sheet)}`} className={sheet === s ? 'badge' : ''}>{s.sheet.replace(/^\d+_/, '')}</Link></span>)}</span>
       </form>
-      <div className="tablewrap">
+      {sheet && (
+        <>
+          <p className="muted">来自知识库文件，只供参考，重新导入会更新。From the knowledge base file, for reference only; importing again updates it.{sheet.sheet.startsWith('06') && ' 历史信息，不代表现在的情况。Past notices, not the current position.'}</p>
+          <div className="tablewrap"><table>
+            <thead><tr>{sheet.header.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+            <tbody>{sheet.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody>
+          </table></div>
+        </>
+      )}
+      {!sheet && <div className="tablewrap">
         <table>
           <thead><tr><th>问题 Question</th><th>答案 Answer</th><th className="num">次数 Seen</th><th>谁 Who</th>{isBoss && <th>操作 Action</th>}</tr></thead>
           <tbody>
@@ -48,8 +61,8 @@ export default async function KbPage({ searchParams }: { searchParams: Promise<{
             ))}
           </tbody>
         </table>
-      </div>
-      {isBoss && (
+      </div>}
+      {isBoss && !sheet && (
         <>
           <h2>本月 AI 用量 AI usage this month</h2>
           <div className="tablewrap"><table>

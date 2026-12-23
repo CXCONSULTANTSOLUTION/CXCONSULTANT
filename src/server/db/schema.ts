@@ -47,6 +47,7 @@ export const escalationKindEnum = pgEnum('escalation_kind', [
   'refund',
   'ai_flag',
   'complaint',
+  'sensitive',
 ]);
 export const escalationStatusEnum = pgEnum('escalation_status', [
   'open',
@@ -170,6 +171,11 @@ export const customers = pgTable(
     name: text('name').notNull(),
     passportLast4: char('passport_last4', { length: 4 }),
     nationality: text('nationality'),
+    /** age as told on age_noted_on (so an old answer is not mistaken for today's age) */
+    age: smallint('age'),
+    ageNotedOn: date('age_noted_on'),
+    /** where the customer is now */
+    location: text('location'),
     contact: text('contact'),
     currentPass: text('current_pass'),
     passExpiry: date('pass_expiry'),
@@ -247,6 +253,8 @@ export const orders = pgTable(
     balanceDueDate: date('balance_due_date'),
     /** 递交时间: when the application must be submitted (reminders 7 days ahead and when overdue) */
     submitBy: ts('submit_by'),
+    /** 申请号: the authority's application number */
+    applicationNo: text('application_no'),
     notes: text('notes'),
     cancelled: boolean('cancelled').notNull().default(false),
     source: orderSourceEnum('source').notNull().default('app'),
@@ -350,6 +358,14 @@ export const qa = pgTable('qa', {
   decidedBy: integer('decided_by'),
   decidedAt: ts('decided_at'),
   createdAt: ts('created_at').notNull().defaultNow(),
+});
+
+/** Reference sheets of the knowledge base file (05 资料清单, 06 历史通告, 09 版本更新), kept as written. */
+export const kbSheets = pgTable('kb_sheets', {
+  sheet: text('sheet').primaryKey(),
+  header: jsonb('header').$type<string[]>().notNull(),
+  rows: jsonb('rows').$type<string[][]>().notNull(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
 });
 
 export const escalations = pgTable(

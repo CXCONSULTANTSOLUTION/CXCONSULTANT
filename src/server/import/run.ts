@@ -67,7 +67,7 @@ export async function runImport(db: DB, opts: ImportOptions): Promise<{ stats: L
   }
   sourceOrders.push(...byKey.values());
 
-  let kb: ReturnType<typeof parseKnowledgeBase> = { products: [], details: [], prices: [], qa: [], rules: [] };
+  let kb: ReturnType<typeof parseKnowledgeBase> = { products: [], details: [], prices: [], qa: [], rules: [], sheets: [] };
   if (kbFile) {
     log(`reading ${path.basename(kbFile)}`);
     kb = parseKnowledgeBase(await readXlsx(kbFile));
@@ -82,7 +82,7 @@ export async function runImport(db: DB, opts: ImportOptions): Promise<{ stats: L
   const runTag = `import-run-${run!.id}`;
 
   log('loading into the database');
-  const { stats } = await loadAll(db, { orders: sourceOrders, kb01: kb.products, project, details: kb.details, prices: kb.prices, qa: kb.qa, rules: kb.rules }, nameMap, canonical, runTag);
+  const { stats } = await loadAll(db, { orders: sourceOrders, kb01: kb.products, project, details: kb.details, prices: kb.prices, qa: kb.qa, rules: kb.rules, sheets: kb.sheets }, nameMap, canonical, runTag);
   await nameMap.save(mapPath);
 
   const recon = reconcile(sourceOrders, await countImported(db));

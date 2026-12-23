@@ -2,11 +2,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { closeDb, getDb } from '@/server/db/client';
-import { aiUsage, escalations, jobRuns, messages, moneyAccounts, payments, products, qa, settings, users } from '@/server/db/schema';
+import { aiUsage, customers, escalations, jobRuns, messages, moneyAccounts, payments, products, qa, settings, users } from '@/server/db/schema';
 import { setAiProvider, type AiRequest } from '@/server/ai/provider';
 import { setTelegramTransport } from '@/server/telegram/send';
 import { listConversations } from '@/server/services/assistant';
-import { createOrder, updateOrder } from '@/server/services/orders';
+import { createCustomer, createOrder, getOrder, listOrders, updateCustomer, updateOrder } from '@/server/services/orders';
 import { recordPayment } from '@/server/services/payments';
 import { hashToken } from '@/server/auth/tokens';
 import { authTokens } from '@/server/db/schema';
@@ -274,5 +274,71 @@ describe('合规复核 products', () => {
     await db.update(escalations).set({ status: 'approved' }).where(eq(escalations.orderId, o.id));
     await updateOrder(db, staff.session, o.id, { stage: 1 });
     expect(await kinds()).toBe(1);
+  });
+});
+
+describe('sensitive cases (R08)', () => {
+  const open = async (id: number) => (await getDb().select().from(escalations).where(and(eq(escalations.orderId, id), eq(escalations.kind, 'sensitive')))).length;
+  const order = async (extra: object = {}) => (await createOrder(getDb(), staff.session, { customerId: custId, productId, sellPrice: '3200', currency: 'RM', orderDate: '2030-03-01', ...extra })).id;
+
+  it('goes to the Boss even when the AI does not ask, and only once', async () => {
+    const id = await order();
+    const text = '我已经逾期三个月了，怎么办？';
+    replies = [okDraft({ customer_text: text }), okDraft({ customer_text: text })];
+    for (let i = 0; i < 2; i++) expect((await Draft.POST(post('/api/assistant/draft', staff.token, { orderId: id, text }))).status).toBe(200);
+    expect(await open(id)).toBe(1);
+    expect(calls[0]!.user).toContain('敏感个案');
+  });
+  it('is caught in a screenshot the AI reads', async () => {
+    const id = await order();
+    replies = [okDraft({ customer_text: 'My friend was arrested yesterday' })];
+    await Draft.POST(post('/api/assistant/draft', staff.token, { orderId: id, text: '看截图' }));
+    expect(await open(id)).toBe(1);
+  });
+  it('is caught when staff reply without the AI, and without an order', async () => {
+    const id = await order();
+    await Sent.POST(post('/api/assistant/sent', staff.token, { orderId: id, customerText: '我在黑名单', sentText: '请稍等' }));
+    expect(await open(id)).toBe(1);
+    const c = await makeCustomer('NO ORDER SENSITIVE', staff.id);
+    for (let i = 0; i < 2; i++) await Sent.POST(post('/api/assistant/sent', staff.token, { customerId: c, customerText: '我被捕过', sentText: '请稍等' }));
+    expect((await getDb().select().from(escalations).where(eq(escalations.kind, 'sensitive'))).filter((e) => e.note?.includes('NO ORDER SENSITIVE'))).toHaveLength(1);
+  });
+  it('is caught in order notes once, and "未逾期" is not a case', async () => {
+    const id = await order({ notes: '客户逾期 20 天' });
+    expect(await open(id)).toBe(1);
+    await getDb().update(escalations).set({ status: 'approved' }).where(eq(escalations.orderId, id));
+    await updateOrder(getDb(), staff.session, id, { stage: 5 });
+    expect(await open(id)).toBe(1);
+    expect(await open(await order({ notes: '未逾期，没有黑名单' }))).toBe(0);
+  });
+});
+
+describe('learning from staff replies', () => {
+  it('shows the AI how staff changed similar drafts, without prices, sensitive cases or names', async () => {
+    const c = await makeCustomer('LEARN CUSTOMER', other.id);
+    const say = (customerText: string, aiDraft: string, sentText: string) => Sent.POST(post('/api/assistant/sent', other.token, { customerId: c, customerText, aiDraft, sentText }));
+    await say('照片要什么背景颜色？', '照片需要白色背景。', 'LEARN CUSTOMER 您好～ 照片白底就可以哦，手机拍也行');
+    await say('照片背景颜色拍照多少钱？', '不清楚', '照片 RM 25 一套');
+    await say('照片背景颜色，我逾期了可以拍吗？', '可以', '逾期也能拍照片哦');
+    await Draft.POST(post('/api/assistant/draft', staff.token, { orderId, text: '请问照片背景颜色要什么？' }));
+    const u = calls[0]!.user;
+    expect(u).toContain('AI 草稿：照片需要白色背景。');
+    expect(u).toContain('照片白底就可以哦，手机拍也行');
+    for (const bad of ['LEARN CUSTOMER', 'RM 25', '逾期也能拍']) expect(u).not.toContain(bad);
+  });
+});
+
+describe('申请号, age and location', () => {
+  it('saves them, dates the age, and finds an order by its application number', async () => {
+    const db = getDb();
+    const c = await createCustomer(db, staff.session, { name: 'field test', age: 25, location: '古晋' });
+    const o = await createOrder(db, staff.session, { customerId: c.id, sellPrice: '1', orderDate: '2030-03-01', applicationNo: 'APP-7788' });
+    expect((await listOrders(db, staff.session, { q: 'app-7788' })).items.map((x) => x.id)).toEqual([o.id]);
+    expect((await listOrders(db, other.session, { q: 'app-7788' })).items).toHaveLength(0);
+    await updateOrder(db, staff.session, o.id, { applicationNo: 'APP-9900' });
+    expect((await getOrder(db, staff.session, o.id)).applicationNo).toBe('APP-9900');
+    await db.update(customers).set({ ageNotedOn: '2020-01-01' }).where(eq(customers.id, c.id));
+    expect(await updateCustomer(db, staff.session, c.id, { age: 25, location: '吉隆坡' })).toMatchObject({ age: 25, ageNotedOn: '2020-01-01', location: '吉隆坡' });
+    expect((await updateCustomer(db, staff.session, c.id, { age: 26 })).ageNotedOn).not.toBe('2020-01-01');
   });
 });

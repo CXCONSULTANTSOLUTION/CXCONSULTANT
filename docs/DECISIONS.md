@@ -41,3 +41,9 @@
 - Profit = sell + extra − cost − agent share (分成利润), in the order's own currency. The old export's 利润 ignores the share and the extra fee.
 - Balance payments are **not invented** for the export. Orders marked 已完成 that only have a deposit are listed separately ("old sheet orders with no payment recorded") so the Boss can confirm them. CX_2026 rows with no deposit and no 支付日期 are listed the same way.
 - Orders with sell price 0 are a missing price, not a loss. They are in the "sell price 0" review list, not the negative-profit list.
+
+## Added 2026-12-23
+- **Sensitive cases (R08)**: 逾期, 黑名单, 被捕/诉讼 and past refusals always go to the Boss, by fixed words (`src/server/domain/sensitive.ts`) in customer messages, order notes and product names. This overrides decision 7 for these topics.
+- **Learning from replies** (`src/server/services/learning.ts`): up to 4 past "AI draft → what staff sent" pairs go into the prompt as examples of tone only. Pairs with prices, sensitive cases or products under review/paused are left out; the customer's name and personal numbers are removed.
+- **KB sheets 05, 06, 09** are shown under 知识库 as reference. Only 05 is given to the AI. Importing again replaces them.
+- Age is stored with the date it was noted.

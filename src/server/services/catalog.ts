@@ -28,6 +28,8 @@ const customerColumns = {
   name: customers.name,
   passportLast4: customers.passportLast4,
   nationality: customers.nationality,
+  age: customers.age,
+  location: customers.location,
   contact: customers.contact,
   currentPass: customers.currentPass,
   passExpiry: customers.passExpiry,

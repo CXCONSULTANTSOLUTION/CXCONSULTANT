@@ -4,7 +4,7 @@ import { send } from './client';
 import { STAGE_OPTIONS } from './stageOptions';
 
 type Account = { id: number; name: string; currency: 'RM' | 'RMB' };
-type O = { id: number; currency: 'RM' | 'RMB'; sellPrice: string; extraFee: string; stage: number; followUpDate: string | null; balanceDueDate: string | null; submitBy?: string | null; notes: string | null; balance: string; cancelled: boolean; cost?: string; profitShare?: string };
+type O = { id: number; currency: 'RM' | 'RMB'; sellPrice: string; extraFee: string; stage: number; followUpDate: string | null; balanceDueDate: string | null; submitBy?: string | null; applicationNo?: string | null; notes: string | null; balance: string; cancelled: boolean; cost?: string; profitShare?: string };
 
 function useMsg() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -43,7 +43,7 @@ export function EditOrderForm({ order, isBoss }: { order: O; isBoss: boolean }) 
   const m = useMsg();
   return (
     <form className="inline" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); m.run(async () => {
-      const body: Record<string, unknown> = { stage: Number(f.get('stage')), followUpDate: f.get('followUpDate') || null, balanceDueDate: f.get('balanceDueDate') || null, submitBy: f.get('submitBy') || null, notes: f.get('notes') || null, sellPrice: f.get('sellPrice'), extraFee: f.get('extraFee') };
+      const body: Record<string, unknown> = { stage: Number(f.get('stage')), followUpDate: f.get('followUpDate') || null, balanceDueDate: f.get('balanceDueDate') || null, submitBy: f.get('submitBy') || null, applicationNo: f.get('applicationNo') || null, notes: f.get('notes') || null, sellPrice: f.get('sellPrice'), extraFee: f.get('extraFee') };
       if (isBoss) Object.assign(body, { cost: f.get('cost'), profitShare: f.get('profitShare'), cancelled: f.get('cancelled') === '1' });
       await send(`/api/orders/${order.id}`, body, 'PATCH');
       return '已保存 Saved';
@@ -52,6 +52,7 @@ export function EditOrderForm({ order, isBoss }: { order: O; isBoss: boolean }) 
       <label>跟进日 Follow-up<input name="followUpDate" type="date" defaultValue={order.followUpDate ?? ''} /></label>
       <label>尾款到期 Balance due<input name="balanceDueDate" type="date" defaultValue={order.balanceDueDate ?? ''} /></label>
       <label>递交时间 Submit by<input name="submitBy" type="datetime-local" defaultValue={order.submitBy ? new Date(Date.parse(order.submitBy) + 8 * 3600_000).toISOString().slice(0, 16) : ''} /></label>
+      <label>申请号 Application no.<input name="applicationNo" maxLength={60} size={14} defaultValue={order.applicationNo ?? ''} /></label>
       <label>售价 Price<input name="sellPrice" defaultValue={Number(order.sellPrice)} size={8} /></label>
       <label>额外 Extra<input name="extraFee" defaultValue={Number(order.extraFee)} size={7} /></label>
       {isBoss && <label>成本 Cost<input name="cost" defaultValue={Number(order.cost ?? 0)} size={8} /></label>}
@@ -92,13 +93,16 @@ export function ConfirmPaidButton({ orderId, label }: { orderId: number; label: 
 }
 
 /** The customer's visa and passport expiry dates (they drive the 3-month and 6-month reminders). */
-export function CustomerDocsForm({ customerId, passExpiry, passportExpiry, currentPass }: { customerId: number; passExpiry: string | null; passportExpiry: string | null; currentPass: string | null }) {
+export function CustomerDocsForm({ customerId, nationality, age, location: place, passExpiry, passportExpiry, currentPass }: { customerId: number; nationality: string | null; age: number | null; location: string | null; passExpiry: string | null; passportExpiry: string | null; currentPass: string | null }) {
   const m = useMsg();
   return (
     <form className="inline" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); m.run(async () => {
-      await send(`/api/customers/${customerId}`, { currentPass: f.get('currentPass') || null, passExpiry: f.get('passExpiry') || null, passportExpiry: f.get('passportExpiry') || null }, 'PATCH');
+      await send(`/api/customers/${customerId}`, { nationality: f.get('nationality') || null, age: f.get('age') ? Number(f.get('age')) : null, location: f.get('location') || null, currentPass: f.get('currentPass') || null, passExpiry: f.get('passExpiry') || null, passportExpiry: f.get('passportExpiry') || null }, 'PATCH');
       return '已保存 Saved';
     }); }}>
+      <label>国籍 Nationality<input name="nationality" defaultValue={nationality ?? ''} size={10} /></label>
+      <label>年龄 Age<input name="age" type="number" min={0} max={120} defaultValue={age ?? ''} style={{ width: 80 }} /></label>
+      <label>所在地 Location now<input name="location" defaultValue={place ?? ''} size={14} /></label>
       <label>现在的签证 Current visa/pass<input name="currentPass" defaultValue={currentPass ?? ''} size={14} /></label>
       <label>签证到期 Visa expiry<input name="passExpiry" type="date" defaultValue={passExpiry ?? ''} /></label>
       <label>护照有效期 Passport expiry<input name="passportExpiry" type="date" defaultValue={passportExpiry ?? ''} /></label>
