@@ -15,7 +15,7 @@ export default async function ReviewPage() {
   return (
     <>
       <h1>导入核对 Import review</h1>
-      {user.role === 'boss' && <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><Link className="btn" href="/import/excel">导入 Excel Import spreadsheets →</Link><Link className="btn secondary" href="/import/reminder-hub">从 Reminder Hub 导入 Import from Reminder Hub →</Link></p>}
+      {user.role === 'boss' && <p style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><Link className="btn" href="/import/excel">导入 Excel Import spreadsheets →</Link><Link className="btn secondary" href="/import/supabase">从小叮当系统导入 Import from Supabase →</Link><Link className="btn secondary" href="/import/reminder-hub">从 Reminder Hub 导入 Import from Reminder Hub →</Link></p>}
       {run ? <p className="muted">最近导入 Last import #{run.id}: {run.finishedAt?.toLocaleString('en-MY', { timeZone: 'Asia/Kuala_Lumpur' }) ?? '进行中 running'}</p> : <p>还没有导入 No import yet.</p>}
       <h2>要核对的订单 Orders to check</h2>
       <div className="tablewrap"><table>

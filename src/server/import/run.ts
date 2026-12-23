@@ -3,10 +3,11 @@
  * Writes data/name_map.csv, data/reconciliation.csv, data/reconciliation_differences.csv and records an import run.
  */
 import { existsSync, readdirSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { DB } from '../db/client';
-import { importRuns } from '../db/schema';
+import { importRuns, products } from '../db/schema';
+import { parseCsv } from '../services/reminderHubImport';
 import { countImported, loadAll, type LoadStats } from './loader';
 import { NameMap, toCsv } from './namemap';
 import { nameKey } from './normalize';
@@ -19,6 +20,7 @@ export interface ImportOptions {
   cxFile?: string;
   kbFile?: string;
   exportFiles?: string[];
+  csvExportFiles?: string[];
   runBy?: string;
   log?: (msg: string) => void;
 }
@@ -30,6 +32,8 @@ export function findInputs(dataDir: string) {
     cxFile: pick(/^CX_2026\.xlsx$/i)[0],
     kbFile: pick(/知识库.*\.xlsx$/)[0],
     exportFiles: pick(/^客户数据.*\.xls$/).sort(),
+    // the same table exported from the current system's Supabase (Table Editor → Export as CSV)
+    csvExportFiles: pick(/^customers.*\.csv$/i).sort(),
   };
 }
 
@@ -39,6 +43,7 @@ export async function runImport(db: DB, opts: ImportOptions): Promise<{ stats: L
   const cxFile = opts.cxFile ?? found.cxFile;
   const kbFile = opts.kbFile ?? found.kbFile;
   const exportFiles = opts.exportFiles ?? found.exportFiles;
+  const csvExportFiles = opts.csvExportFiles ?? found.csvExportFiles;
   const warnings: string[] = [];
 
   const sourceOrders: SourceOrder[] = [];
@@ -65,6 +70,14 @@ export async function runImport(db: DB, opts: ImportOptions): Promise<{ stats: L
     for (const o of orders) byKey.set(o.importKey, o);
     log(`  ${orders.length} orders`);
   }
+  // Supabase CSV last: it is the newest copy of the same rows
+  for (const f of csvExportFiles) {
+    log(`reading ${path.basename(f)}`);
+    const { orders, missingHeaders } = parseExport(parseCsv(await readFile(f, 'utf8')), path.basename(f));
+    if (missingHeaders.length) warnings.push(`${path.basename(f)}: missing columns ${missingHeaders.join(', ')}`);
+    for (const o of orders) byKey.set(o.importKey, o);
+    log(`  ${orders.length} orders`);
+  }
   sourceOrders.push(...byKey.values());
 
   let kb: ReturnType<typeof parseKnowledgeBase> = { products: [], details: [], prices: [], qa: [], rules: [], sheets: [] };
@@ -74,8 +87,10 @@ export async function runImport(db: DB, opts: ImportOptions): Promise<{ stats: L
     log(`  ${kb.products.length} products, ${kb.qa.length} Q&A, ${kb.rules.length} AI rules`);
   } else warnings.push('knowledge base file not found');
 
-  // the knowledge base list is the main product list; its spellings win
-  const canonical = new Map(kb.products.map((p) => [nameKey(p.name), p.name]));
+  // spellings: products already in the app, then the knowledge base list (which wins)
+  const existingProducts = await db.select({ name: products.name }).from(products);
+  const canonical = new Map(existingProducts.map((p) => [nameKey(p.name), p.name]));
+  for (const p of kb.products) canonical.set(nameKey(p.name), p.name);
   const mapPath = path.join(opts.dataDir, 'name_map.csv');
   const nameMap = await NameMap.load(mapPath);
   const [run] = await db.insert(importRuns).values({ kind: 'full', runBy: opts.runBy ?? 'cli' }).returning({ id: importRuns.id });

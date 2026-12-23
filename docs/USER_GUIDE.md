@@ -99,3 +99,15 @@ Use your username and password. The first time, you must change your password (a
 - **AI 学习**：员工用 AI 草稿后按「复制并保存」，AI 会学大家怎么改、怎么回。价格不会学。
 - **订单**多了申请号（可以搜索），**客户**多了年龄和所在地。
 - **知识库**多了资料清单、历史通告、版本更新（重新导入知识库文件后才会出现）。
+
+## 从小叮当系统（Supabase）导入 Import from the current system
+1. 在 supabase.com 打开项目 → 左边 **Table Editor**。
+2. 依次打开 **customers**、**projects**、**finance**、**claims** → 右上 **Export → Export as CSV**。文件名保持以表名开头（例如 customers_rows.csv）。
+3. **customers 先处理护照**：用 Excel 打开，把 passport 栏改成只留后 4 位（或整栏删掉），再保存为 CSV。系统本来就只存后 4 位，这样完整护照号不会离开 Supabase。
+4. 新系统「导入核对 → 从小叮当系统导入」，一起选 4 个文件，先按「预览」：
+   - customers：系统里已有的订单（同一个 NO = customer_no）会更新，新的才新建；已删除的跳过；在新系统改过的订单不会被覆盖。如果号码对应的名字对不上，会停下来不导入。
+   - projects：对上现有产品就补上本钱；负数本钱 = RMB。
+   - finance：已付款 → 开销；未付 → 提醒；「代理分成 / 本钱 / 供应商」这类不导入（已经算在订单利润里，避免重复），列在预览里给你看。
+   - claims：每笔报销记成开销「报销 Claims」。
+5. 没问题再按「导入」。可以重复导入，不会重复。
+6. 切换以后，团队只用新系统录单，不要两边都录。

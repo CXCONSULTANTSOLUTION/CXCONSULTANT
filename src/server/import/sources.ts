@@ -205,28 +205,39 @@ export function parseCx2026(sheets: Map<string, SheetRows>): { orders: SourceOrd
   return { orders, headerReport };
 }
 
+/**
+ * The current system's export (客户数据_*.xls) and the same table exported straight from its
+ * Supabase database (customers.csv, English column names). NO in the export is customer_no in
+ * Supabase, so both give the same import key and never create an order twice.
+ */
 const EXPORT_HEADERS: Record<string, string[]> = {
-  no: ['NO'],
-  customer: ['客户姓名'],
-  passport: ['护照号'],
-  staff: ['跟进人'],
-  product: ['项目内容'],
-  agent: ['代理名字'],
-  date: ['提交日期'],
-  supplier: ['PASS TO'],
-  extra: ['EXTRA FEE'],
-  deposit: ['押金'],
-  currency: ['COST TYPE'],
-  sell: ['卖价'],
-  cost: ['本钱'],
+  no: ['NO', 'customer_no'],
+  customer: ['客户姓名', 'name'],
+  passport: ['护照号', 'passport'],
+  staff: ['跟进人', 'followup'],
+  product: ['项目内容', 'project'],
+  agent: ['代理名字', 'agent'],
+  date: ['提交日期', 'submit_date'],
+  supplier: ['PASS TO', 'pass_to'],
+  extra: ['EXTRA FEE', 'extra_fee'],
+  deposit: ['押金', 'deposit'],
+  currency: ['COST TYPE', 'cost_type'],
+  sell: ['卖价', 'price'],
+  cost: ['本钱', 'cost'],
   profit: ['利润'],
-  share: ['分成利润'],
-  notes: ['备注'],
-  payMethod: ['支付方式'],
-  passExpiry: ['签证有效期'],
+  share: ['分成利润', 'share_profit'],
+  notes: ['备注', 'note'],
+  payMethod: ['支付方式', 'payment'],
+  passExpiry: ['签证有效期', 'visa_date'],
   valid: ['VALID'],
-  progress: ['当前进度'],
-  status: ['状态'],
+  progress: ['当前进度', 'progress'],
+  status: ['状态', 'status'],
+};
+/** Supabase-only columns (absent from the .xls export; not reported as missing). */
+const SUPABASE_EXTRA: Record<string, string[]> = {
+  deleted: ['deleted_at'],
+  remark: ['remark'],
+  paidAt: ['payment_confirmed_at'],
 };
 
 /** 当前进度 of the current system → stage (0–11). */
@@ -244,13 +255,20 @@ export const PROGRESS_STAGE: Record<string, number> = {
 export function parseExport(rows: SheetRows, fileLabel: string): { orders: SourceOrder[]; missingHeaders: string[] } {
   const header = rows[0] ?? [];
   const idx = mapHeaders(header, EXPORT_HEADERS);
-  const missingHeaders = Object.keys(EXPORT_HEADERS).filter((f) => !idx.has(f));
+  const extraIdx = mapHeaders(header, SUPABASE_EXTRA);
+  const fromSupabase = extraIdx.size > 0 || idx.has('no') && txt(header[idx.get('no')!]).toLowerCase() === 'customer_no';
+  // columns the Supabase table never had
+  const notExpected = fromSupabase ? ['profit', 'valid'] : [];
+  const missingHeaders = Object.keys(EXPORT_HEADERS).filter((f) => !idx.has(f) && !notExpected.includes(f));
+  const getX = (r: Cell[], f: string) => (extraIdx.has(f) ? r[extraIdx.get(f)!] : undefined);
   const get = (r: Cell[], f: string) => (idx.has(f) ? r[idx.get(f)!] : undefined);
   const orders: SourceOrder[] = [];
   for (let i = 1; i < rows.length; i++) {
     const r = rows[i]!;
     const customerName = txt(get(r, 'customer'));
     if (isBlank(customerName)) continue;
+    // deleted in the current system: leave it out
+    if (txt(getX(r, 'deleted'))) continue;
     const flags: string[] = [];
     const no = txt(get(r, 'no')) || String(i);
     let orderDate = parseDate(get(r, 'date') ?? null);
@@ -286,7 +304,7 @@ export function parseExport(rows: SheetRows, fileLabel: string): { orders: Sourc
       supplierRaw: txt(get(r, 'supplier')),
       productRaw: txt(get(r, 'product')),
       orderDate,
-      notes: txt(get(r, 'notes')) || null,
+      notes: [txt(get(r, 'notes')), txt(getX(r, 'remark'))].filter(Boolean).join(' · ') || null,
       currency,
       sell,
       extra: num(get(r, 'extra')) ?? 0,
@@ -296,7 +314,8 @@ export function parseExport(rows: SheetRows, fileLabel: string): { orders: Sourc
       share: num(get(r, 'share')) ?? 0,
       rate: null,
       payMethod: txt(get(r, 'payMethod')) || null,
-      payDate: null,
+      // Supabase records when the balance was confirmed paid: that becomes the balance payment
+      payDate: parseDate(getX(r, 'paidAt') ?? null),
       cancelled,
       passExpiry: parseDate(get(r, 'passExpiry') ?? null),
       progress,
