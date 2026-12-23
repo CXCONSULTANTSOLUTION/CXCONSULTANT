@@ -2,10 +2,12 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, like } from 'drizzle-orm';
 import { closeDb, getDb } from '@/server/db/client';
-import { customers, orders, payouts, products, reminders } from '@/server/db/schema';
+import { customers, orders, payments, payouts, products, reminders } from '@/server/db/schema';
 import { nextOrderNo } from '@/server/services/orders';
 import * as Sb from '@/app/api/import/supabase/route';
-import { BASE, makeUser } from './helpers';
+import * as ConfirmOld from '@/app/api/payments/confirm-old/route';
+import { reversePayment } from '@/server/services/payments';
+import { BASE, makeUser, req } from './helpers';
 import { SESSION_COOKIE } from '@/server/auth/session';
 
 type U = Awaited<ReturnType<typeof makeUser>>;
@@ -93,5 +95,97 @@ describe('Supabase import', () => {
     expect(r.warnings.join(' ')).toContain('没有导入订单');
     const [c] = await getDb().select({ name: customers.name }).from(orders).innerJoin(customers, eq(customers.id, orders.customerId)).where(eq(orders.importKey, 'export:9001'));
     expect(c!.name).toBe('SB EXISTING');
+  });
+
+  const row = (no: string, name: string, pass: string, product: string, deposit: string, paidAt = '') =>
+    `x${no},${name},${pass},SBS,,${product},2031-08-03,,0,${deposit},RM,4000,2500,x,,待付款,未完成,,,2031-08-03,${no},,0,,${paidAt}`;
+  const importRows = async (rows: string[], anyway: string[] = []) => {
+    const fd = new FormData();
+    fd.append('files', new File([[H, ...rows].join('\n')], 'customers.csv'));
+    fd.append('apply', '1');
+    for (const k of anyway) fd.append('importAnyway', k);
+    const res = await Sb.POST(new Request(BASE + '/api/import/supabase', { method: 'POST', body: fd, headers: { cookie: `${SESSION_COOKIE}=${boss.token}`, origin: BASE } }));
+    expect(res.status).toBe(200);
+    return (await res.json()) as { plan: { customers: { possibleDuplicates: { no: string; existingOrderNo: string }[] } }; warnings: string[] };
+  };
+  const order = async (no: string) => (await getDb().select().from(orders).where(eq(orders.importKey, `export:${no}`)))[0];
+  const paidOn = async (no: string) => (await getDb().select().from(payments).where(eq(payments.orderId, (await order(no))!.id)).orderBy(payments.id)).map((p) => `${p.kind}:${p.amount}:${p.paidOn}`);
+  const appOrder = async (name: string, last4: string, orderDate: string) => {
+    const db = getDb();
+    const [c] = await db.insert(customers).values({ name, passportLast4: last4, contact: 'typed in app' }).returning();
+    const [o] = await db.insert(orders).values({ orderNo: await nextOrderNo(db, orderDate), customerId: c!.id, sellPrice: '4000', orderDate }).returning();
+    return { c: c!, o: o! };
+  };
+
+  it('adds only the money received since the last import', async () => {
+    await importRows([row('9100', 'LATER PAY', 'E12345100', 'SB PVP', '1000')]);
+    await importRows([row('9100', 'LATER PAY', 'E12345100', 'SB PVP', '4000', '2031-08-10 09:00:00+00')]);
+    await importRows([row('9100', 'LATER PAY', 'E12345100', 'SB PVP', '4000', '2031-08-10 09:00:00+00')]);
+    expect(await paidOn('9100')).toEqual(['deposit:1000.00:2031-08-03', 'balance:3000.00:2031-08-10']);
+  });
+
+  it('does not add money the app already has, and reports differences instead of guessing', async () => {
+    await importRows([row('9101', 'BOTH PAY', 'E12345101', 'SB PVP', '1000')]);
+    const id = (await order('9101'))!.id;
+    await getDb().insert(payments).values({ orderId: id, kind: 'balance', amount: '3000', paidOn: '2031-08-09', receiptNo: 'T-9101' });
+    await importRows([row('9101', 'BOTH PAY', 'E12345101', 'SB PVP', '4000')]);
+    expect(await paidOn('9101')).toHaveLength(2);
+    await getDb().insert(payments).values({ orderId: id, kind: 'refund', amount: '500', paidOn: '2031-08-11', receiptNo: 'T-9101R' });
+    const r = await importRows([row('9101', 'BOTH PAY', 'E12345101', 'SB PVP', '4000')]);
+    expect(await paidOn('9101')).toHaveLength(3);
+    expect(r.warnings.join(' ')).toContain('NO 9101');
+  });
+
+  it('uses a customer already in the app, also when the passport column is masked to the last 4', async () => {
+    const { c } = await appOrder('IN APP', '5102', '2031-01-01'); // old order: not the same one
+    await importRows([row('9102', 'IN APP', '5102', 'SB PVP', '1000')]);
+    expect((await order('9102'))!.customerId).toBe(c.id);
+    const same = await getDb().select().from(customers).where(eq(customers.name, 'IN APP'));
+    expect(same.map((x) => x.contact)).toEqual(['typed in app']);
+  });
+
+  it('leaves out an order that looks like one in the app until the Boss says it is different', async () => {
+    const { c, o } = await appOrder('SAME ORDER', '5103', '2031-08-05');
+    const rows = [row('9103', 'SAME ORDER', 'E12345103', 'SB PVP', '1000'), row('9104', 'SAME ORDER', 'E12345103', 'SB PVP', '0')];
+    const r = await importRows(rows);
+    expect(r.plan.customers.possibleDuplicates).toMatchObject([{ no: '9103', existingOrderNo: o.orderNo }]);
+    expect(await order('9103')).toBeUndefined();
+    expect(await order('9104')).toBeDefined(); // one order in the app stands for one row only
+    await importRows(rows, ['export:9103']);
+    expect((await order('9103'))!.customerId).toBe(c.id);
+  });
+
+  it('never makes a second product for another spelling of the same service', async () => {
+    await importRows([row('9105', 'SPELLING', 'E12345105', '西马学生证两年(1年+1年)', '0')]);
+    await upload(boss.token, [['projects.csv', 'id,name,cost,status,sort_order,created_at,deleted_at\np9,西马学生证两年(1年+1年),100,已启用,1,2031-01-01,']], true);
+    expect((await getDb().select().from(products).where(like(products.name, '西马学生证%'))).length).toBe(1);
+  });
+
+  it('reads "null" from the SQL Editor export as empty, not as a deletion date', async () => {
+    await importRows([row('9106', 'NULL CELLS', '5106', 'SB PVP', '1000').replace(/,,0,,$/, ',null,0,null,null')]);
+    expect(await order('9106')).toBeDefined();
+    expect(await paidOn('9106')).toEqual(['deposit:1000.00:2031-08-03']);
+  });
+
+  it('records the missing balance only for completed old orders the Boss ticks', async () => {
+    const done = (no: string) => row(no, `OLD ${no}`, `E1234${no}`, 'SB PVP', '1000').replace('待付款,未完成', '审批中,已完成');
+    const rows = [done('9107'), done('9108'), row('9109', 'OLD 9109', 'E12349109', 'SB PVP', '1000')];
+    await importRows(rows);
+    const id = async (no: string) => (await order(no))!.id;
+    const confirm = async (nos: string[], token = boss.token) => ConfirmOld.POST(req('/api/payments/confirm-old', token, { method: 'POST', body: JSON.stringify({ orderIds: await Promise.all(nos.map(id)) }) }));
+    expect((await confirm(['9107'], staff.token)).status).toBe(403);
+    // 9109 is not completed, so it is skipped even when sent
+    expect(await (await confirm(['9107', '9109'])).json()).toMatchObject({ confirmed: 1, skipped: 1, RM: '3000.00', RMB: '0.00' });
+    expect(await paidOn('9107')).toEqual(['deposit:1000.00:2031-08-03', 'balance:3000.00:2031-08-03']);
+    expect(await paidOn('9108')).toHaveLength(1);
+    expect(await paidOn('9109')).toHaveLength(1);
+    expect(await (await confirm(['9107'])).json()).toMatchObject({ confirmed: 0, skipped: 1 }); // twice adds nothing
+    const again = await importRows(rows);
+    expect(await paidOn('9107')).toHaveLength(2);
+    expect(again.warnings.join(' ')).not.toContain('NO 9107');
+    // a mistake can be reversed and confirmed again
+    const [p] = await getDb().select().from(payments).where(like(payments.receiptNo, 'IMP-%-C'));
+    await reversePayment(getDb(), boss.session, p!.id, 'was not paid');
+    expect(await (await confirm(['9107'])).json()).toMatchObject({ confirmed: 1 });
   });
 });

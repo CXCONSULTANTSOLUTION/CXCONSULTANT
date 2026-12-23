@@ -22,9 +22,11 @@ import type { SessionUser } from '../auth/session';
 import { forbidden, HttpError } from '../http';
 import { parseCsv } from '../services/reminderHubImport';
 import { writeAudit } from '../services/audit';
-import { nameKey, parseDate } from './normalize';
+import { nameKey, nullsToEmpty, parseDate } from './normalize';
 import { parseExport } from './sources';
 import { runImport } from './run';
+import { findPossibleDuplicates, type PossibleDuplicate } from './duplicates';
+import { defaultMapping } from './namemap';
 import { todayKL } from '../time';
 
 type Table = 'customers' | 'projects' | 'finance' | 'claims';
@@ -38,7 +40,7 @@ function tableOf(name: string): Table | null {
 
 /** CSV → objects keyed by the header row (Supabase exports use the column names). */
 export function csvObjects(text: string): Record<string, string>[] {
-  const rows = parseCsv(text);
+  const rows = nullsToEmpty(parseCsv(text));
   const head = (rows[0] ?? []).map((h) => h.trim());
   return rows.slice(1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] ?? '').trim()])));
 }
@@ -54,7 +56,7 @@ const PROFIT_SIDE = /分成|代理|佣金|agent|commission|供应商|本钱|成�
 const PAID = /^(已付款|已付|已支付|paid|已完成)$/i;
 
 interface Plan {
-  customers?: { rows: number; deleted: number; updates: number; news: number; nameMismatch: number; sampleMismatch: string[]; missingColumns: string[] };
+  customers?: { rows: number; deleted: number; updates: number; news: number; nameMismatch: number; sampleMismatch: string[]; missingColumns: string[]; possibleDuplicates: PossibleDuplicate[] };
   projects?: { rows: number; deleted: number; matched: number; news: number; rmb: number };
   finance?: { rows: number; deleted: number; expenses: number; unpaid: number; skippedProfitSide: number; skippedOther: number; already: number; byCategory: Record<string, number>; skippedList: string[] };
   claims?: { rows: number; deleted: number; claims: number; already: number; skipped: number };
@@ -66,7 +68,7 @@ async function refsExisting(db: DbOrTx, table: 'finance' | 'claims') {
   return new Set([...rows.map((x) => x.r!), ...rem.map((x) => /\[(sb:[a-z]+:[^\]]+)\]/.exec(x.r ?? '')?.[1] ?? '')]);
 }
 
-export async function importSupabase(db: DB, user: SessionUser, files: SbFile[], apply: boolean, requestId?: string) {
+export async function importSupabase(db: DB, user: SessionUser, files: SbFile[], apply: boolean, requestId?: string, importAnyway: ReadonlySet<string> = new Set()) {
   if (user.role !== 'boss') throw forbidden();
   if (!files.length) throw new HttpError(400, '请选择文件 Choose the files');
   const byTable = new Map<Table, SbFile>();
@@ -80,11 +82,14 @@ export async function importSupabase(db: DB, user: SessionUser, files: SbFile[],
   const warnings: string[] = [];
   const today = todayKL();
 
+  // one spelling per service: the same rules as for the orders, so a price-list row never makes a second product
+  const canonicalProducts = async () => new Map((await db.select({ name: products.name }).from(products)).map((p) => [nameKey(p.name), p.name]));
+
   /* ---------- customers (orders) ---------- */
   const cf = byTable.get('customers');
-  let customersResult: { created?: number; updated?: number; seconds?: number } = {};
+  let customersResult: { created?: number; updated?: number; linkedCustomers?: number; paymentsAdded?: number; seconds?: number } = {};
   if (cf) {
-    const rows = parseCsv(cf.text);
+    const rows = nullsToEmpty(parseCsv(cf.text));
     const head = (rows[0] ?? []).map((h) => h.trim());
     if (!head.includes('customer_no') || !head.includes('name')) throw new HttpError(400, 'customers.csv 缺少 customer_no 或 name 栏 Missing columns');
     const delIdx = head.indexOf('deleted_at');
@@ -97,6 +102,8 @@ export async function importSupabase(db: DB, user: SessionUser, files: SbFile[],
     const existingMap = new Map(existing.map((e) => [e.import_key!, e.name]));
     // the same NO must be the same customer; otherwise NO ≠ customer_no and importing would be wrong
     const mismatches = parsed.filter((o) => existingMap.has(o.importKey) && nameKey(existingMap.get(o.importKey)!) !== nameKey(o.customerName));
+    const canonical = await canonicalProducts();
+    const possibleDuplicates = await findPossibleDuplicates(db, parsed, (o) => defaultMapping('product', o.productRaw, canonical).mapsTo);
     plan.customers = {
       rows: rows.length - 1,
       deleted,
@@ -105,6 +112,7 @@ export async function importSupabase(db: DB, user: SessionUser, files: SbFile[],
       nameMismatch: mismatches.length,
       sampleMismatch: mismatches.slice(0, 5).map((o) => `NO ${o.importKey.slice(7)}: 系统 ${existingMap.get(o.importKey)} ≠ Supabase ${o.customerName}`),
       missingColumns: missingHeaders,
+      possibleDuplicates,
     };
     const matchedCount = plan.customers.updates;
     if (matchedCount > 0 && mismatches.length / matchedCount > 0.05) {
@@ -115,8 +123,8 @@ export async function importSupabase(db: DB, user: SessionUser, files: SbFile[],
         const file = path.join(dir, 'customers.csv');
         await writeFile(file, cf.text, { mode: 0o600 });
         const t0 = Date.now();
-        const r = await runImport(db, { dataDir: dir, cxFile: undefined, kbFile: undefined, exportFiles: [], csvExportFiles: [file], runBy: `supabase:${user.username}` });
-        customersResult = { created: r.stats.orders.created, updated: r.stats.orders.updated, seconds: Math.round((Date.now() - t0) / 1000) };
+        const r = await runImport(db, { dataDir: dir, cxFile: undefined, kbFile: undefined, exportFiles: [], csvExportFiles: [file], runBy: `supabase:${user.username}`, importAnyway });
+        customersResult = { created: r.stats.orders.created, updated: r.stats.orders.updated, linkedCustomers: r.stats.customers.linked, paymentsAdded: r.stats.payments.addedLater, seconds: Math.round((Date.now() - t0) / 1000) };
         warnings.push(...r.warnings.filter((w) => !/CX_2026\.xlsx not found|knowledge base file not found/.test(w)));
       } finally {
         await rm(dir, { recursive: true, force: true });
@@ -131,12 +139,14 @@ export async function importSupabase(db: DB, user: SessionUser, files: SbFile[],
     const live = rows.filter((r) => v(r, 'name') && !v(r, 'deleted_at'));
     const all = await db.select({ id: products.id, name: products.name }).from(products);
     const byKey = new Map(all.map((p) => [nameKey(p.name), p]));
+    const canonical = await canonicalProducts();
     plan.projects = { rows: rows.length, deleted: rows.length - live.length, matched: 0, news: 0, rmb: 0 };
     for (const r of live) {
       const c = money(v(r, 'cost'));
       const currency = c < 0 ? 'RMB' : 'RM';
       if (c < 0) plan.projects.rmb++;
-      const hit = byKey.get(nameKey(v(r, 'name')));
+      const name = defaultMapping('product', v(r, 'name'), canonical).mapsTo || v(r, 'name').trim();
+      const hit = byKey.get(nameKey(name));
       if (hit) plan.projects.matched++;
       else plan.projects.news++;
       if (!apply) continue;
@@ -145,8 +155,8 @@ export async function importSupabase(db: DB, user: SessionUser, files: SbFile[],
       if (hit) {
         await db.update(products).set({ referenceCost: cost, ...(cost ? { currency } : {}), updatedAt: new Date(), updatedBy: user.id }).where(eq(products.id, hit.id));
       } else {
-        const [p] = await db.insert(products).values({ name: v(r, 'name').trim(), currency, referenceCost: cost, status: off ? 'not_offered' : 'active', notes: '从小叮当系统导入 Imported from the current system', updatedBy: user.id }).onConflictDoNothing().returning({ id: products.id });
-        if (p) byKey.set(nameKey(v(r, 'name')), { id: p.id, name: v(r, 'name') });
+        const [p] = await db.insert(products).values({ name, currency, referenceCost: cost, status: off ? 'not_offered' : 'active', notes: '从小叮当系统导入 Imported from the current system', updatedBy: user.id }).onConflictDoNothing().returning({ id: products.id });
+        if (p) byKey.set(nameKey(name), { id: p.id, name });
       }
     }
     if (apply) await writeAudit(db, { userId: user.id, entity: 'import', action: 'supabase_projects', after: plan.projects, requestId });

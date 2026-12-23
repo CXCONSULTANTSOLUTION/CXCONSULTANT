@@ -119,6 +119,17 @@ h1 .muted, h1 span { letter-spacing:0; font-weight:400; }
 .nav-desk { display:contents; }
 .nav-mob { display:none; }
 .new-order .short { display:none; }
+/* Grouped header dropdowns: open on hover or keyboard focus, so the top bar stays one row. */
+.nav-group { position:relative; display:inline-flex; align-items:center; outline:none; }
+.nav-group-label { cursor:default; font-weight:600; color:var(--ink); display:inline-flex; align-items:center; gap:4px; }
+.nav-group .caret { font-size:10px; color:var(--muted); }
+.nav-group:hover .nav-group-label, .nav-group:focus-within .nav-group-label { color:var(--coral); }
+.nav-group:hover .nav-group-label .caret, .nav-group:focus-within .nav-group-label .caret { color:var(--coral); }
+.nav-group-panel { position:absolute; left:0; top:100%; padding-top:8px; display:none; z-index:60; }
+.nav-group:hover .nav-group-panel, .nav-group:focus-within .nav-group-panel { display:block; }
+.nav-group-box { display:flex; flex-direction:column; min-width:190px; background:#fff; border:1px solid var(--hard); box-shadow:0 12px 24px rgba(0,0,0,.14); }
+.nav-group-box a { padding:10px 14px; white-space:nowrap; border-top:1px solid var(--line); font-weight:600; }
+.nav-group-box a:first-child { border-top:0; }
 .nav-mob summary { list-style:none; cursor:pointer; font-weight:800; font-size:20px; min-height:40px; min-width:44px; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--hard); padding:0 10px; }
 .nav-mob summary::-webkit-details-marker { display:none; }
 .nav-mob[open] summary { background:var(--ink); color:#fff; }

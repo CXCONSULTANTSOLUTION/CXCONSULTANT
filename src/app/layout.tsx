@@ -29,36 +29,48 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="zh">
       <body>
         {user && !user.mustChangePassword && (() => {
-          const links: [string, React.ReactNode][] =
-            user.role === 'agent'
-              ? [['/agent', '我的分成 My share'], ['/agent/orders', '我的客户 My orders']]
-              : ([
-                  ['/', '首页 Dashboard'],
-                  chats && ['/assistant', '💬 AI 回复 AI replies'],
-                  chats && ['/escalations', <>{user.role === 'boss' ? '待决定 Decisions' : '上报 Escalations'}{openDecisions > 0 && <span className="badge red" style={{ marginLeft: 4 }}>{openDecisions}</span>}</>],
-                  seesMoney && ['/money', '资金流水 Money'],
-                  seesMoney && ['/pnl', '损益 P&L'],
-                  seesMoney && ['/settlements', '结算 Settlements'],
-                  ['/orders', '订单 Orders'],
-                  ['/reminders', '提醒 Reminders'],
-                  ['/customers', '客户 Customers'],
-                  ['/products', '产品 Products'],
-                  ['/exports', '导出 Export'],
-                  seesMoney && ['/review', '导入核对 Import review'],
-                  chats && ['/kb', '知识库 Knowledge'],
-                  user.role === 'boss' && ['/users', '账号 Users'],
-                ].filter(Boolean) as [string, React.ReactNode][]);
+          type L = [string, React.ReactNode];
+          type G = { key: string; label: string; badge?: number; items: L[] };
+          // Grouped so the header stays one tidy row instead of 14 links wrapping onto three.
+          let primary: L[];
+          let groups: G[] = [];
+          if (user.role === 'agent') {
+            primary = [['/agent', '我的分成 My share'], ['/agent/orders', '我的客户 My orders']];
+          } else {
+            const decisions: L = ['/escalations', <>{user.role === 'boss' ? '待决定 Decisions' : '上报 Escalations'}{openDecisions > 0 && <span className="badge red" style={{ marginLeft: 4 }}>{openDecisions}</span>}</>];
+            primary = ([
+              ['/', '首页 Dashboard'],
+              chats && ['/assistant', '💬 AI 回复 AI replies'],
+              ['/orders', '订单 Orders'],
+              ['/customers', '客户 Customers'],
+              ['/reminders', '提醒 Reminders'],
+            ].filter(Boolean) as L[]);
+            groups = ([
+              seesMoney && { key: 'money', label: '财务 Money', items: [['/money', '资金流水 Money'], ['/pnl', '损益 P&L'], ['/settlements', '结算 Settlements'], ['/review', '导入核对 Import review']] as L[] },
+              { key: 'catalog', label: '产品 Catalog', items: ([['/products', '产品 Products'], chats && ['/kb', '知识库 Knowledge']].filter(Boolean) as L[]) },
+              { key: 'admin', label: '管理 Admin', badge: chats ? openDecisions : 0, items: ([chats && decisions, ['/exports', '导出 Export'], user.role === 'boss' && ['/users', '账号 Users']].filter(Boolean) as L[]) },
+            ].filter(Boolean) as G[]);
+          }
+          const mobileLinks: L[] = [...primary, ...groups.flatMap((g) => g.items)];
           return (
             <header className="top">
               <Link href={user.role === 'agent' ? '/agent' : '/'} className="brand"><span className="full">CX Solutions</span><span className="short">CX</span>{user.role === 'agent' ? ' · 代理' : ''}</Link>
-              <nav className="nav-desk" aria-label="主菜单">{links.map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}</nav>
+              <nav className="nav-desk" aria-label="主菜单">
+                {primary.map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}
+                {groups.map((g) => (
+                  <span className="nav-group" key={g.key} tabIndex={0}>
+                    <span className="nav-group-label">{g.label}{g.badge ? <span className="badge red" style={{ marginLeft: 4 }}>{g.badge}</span> : null}<span className="caret">▾</span></span>
+                    <span className="nav-group-panel"><span className="nav-group-box">{g.items.map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}</span></span>
+                  </span>
+                ))}
+              </nav>
               <span className="spacer" />
               {chats && <LiveBell />}
               {chats && <Link href="/orders/new" className="btn new-order" style={{ color: '#fff', padding: '3px 10px' }}><span className="full">+ 新订单 New order</span><span className="short">＋</span></Link>}
               <span className="nav-desk"><Link href="/me" className="muted">{user.name} ⚙</Link></span>
               <span className="nav-desk"><LogoutButton /></span>
               <MobileMenu badge={openDecisions}>
-                {links.map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}
+                {mobileLinks.map(([href, label]) => <Link key={href} href={href}>{label}</Link>)}
                 <Link href="/me">⚙ {user.name} · 我的设置 My settings</Link>
                 <div style={{ padding: '10px 16px' }}><LogoutButton /></div>
               </MobileMenu>

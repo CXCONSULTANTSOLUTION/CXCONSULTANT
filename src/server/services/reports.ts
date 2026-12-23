@@ -21,7 +21,7 @@ export const REVIEW_LISTS = {
   no_product: { label: '没有产品 No product', where: sql`${orders.productId} is null` },
   completed_unpaid: {
     label: '已完成但尾款未记录 Completed but balance not recorded',
-    where: sql`not ${orders.cancelled} and ${orders.importRef}->>'_progress' = '已完成' and ${orders.sellPrice} + ${orders.extraFee} - coalesce((select sum(case when p.kind='refund' then -p.amount else p.amount end) from payments p where p.order_id = ${orders.id} and p.kind <> 'reversal' and p.reversed_by_payment_id is null),0) > 0`,
+    where: sql`not ${orders.cancelled} and '已完成' in (${orders.importRef}->>'_progress', ${orders.importRef}->>'status', ${orders.importRef}->>'状态') and ${orders.sellPrice} + ${orders.extraFee} - coalesce((select sum(case when p.kind='refund' then -p.amount else p.amount end) from payments p where p.order_id = ${orders.id} and p.kind <> 'reversal' and p.reversed_by_payment_id is null),0) > 0`,
   },
 } satisfies Record<string, { label: string; where: SQL }>;
 

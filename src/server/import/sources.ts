@@ -238,6 +238,7 @@ const SUPABASE_EXTRA: Record<string, string[]> = {
   deleted: ['deleted_at'],
   remark: ['remark'],
   paidAt: ['payment_confirmed_at'],
+  cancelledAt: ['cancelled_at'],
 };
 
 /** 当前进度 of the current system → stage (0–11). */
@@ -283,7 +284,7 @@ export function parseExport(rows: SheetRows, fileLabel: string): { orders: Sourc
     if (!sell) flags.push('no_sell_price');
     const progress = txt(get(r, 'progress')) || null;
     const status = txt(get(r, 'status'));
-    const cancelled = status === '已取消' || progress === '已取消';
+    const cancelled = status === '已取消' || progress === '已取消' || !!txt(getX(r, 'cancelledAt'));
     const raw: Record<string, unknown> = {};
     header.forEach((h, c) => {
       if (c === idx.get('passport')) return;

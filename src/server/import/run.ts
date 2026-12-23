@@ -10,7 +10,7 @@ import { importRuns, products } from '../db/schema';
 import { parseCsv } from '../services/reminderHubImport';
 import { countImported, loadAll, type LoadStats } from './loader';
 import { NameMap, toCsv } from './namemap';
-import { nameKey } from './normalize';
+import { nameKey, nullsToEmpty } from './normalize';
 import { readHtmlTable, readXlsx } from './readers';
 import { REASON_LABELS, reconcile, type Reconciliation } from './reconcile';
 import { parseCx2026, parseExport, parseKnowledgeBase, parseProjectTab, type SourceOrder } from './sources';
@@ -22,6 +22,7 @@ export interface ImportOptions {
   exportFiles?: string[];
   csvExportFiles?: string[];
   runBy?: string;
+  importAnyway?: ReadonlySet<string>;
   log?: (msg: string) => void;
 }
 
@@ -73,7 +74,7 @@ export async function runImport(db: DB, opts: ImportOptions): Promise<{ stats: L
   // Supabase CSV last: it is the newest copy of the same rows
   for (const f of csvExportFiles) {
     log(`reading ${path.basename(f)}`);
-    const { orders, missingHeaders } = parseExport(parseCsv(await readFile(f, 'utf8')), path.basename(f));
+    const { orders, missingHeaders } = parseExport(nullsToEmpty(parseCsv(await readFile(f, 'utf8'))), path.basename(f));
     if (missingHeaders.length) warnings.push(`${path.basename(f)}: missing columns ${missingHeaders.join(', ')}`);
     for (const o of orders) byKey.set(o.importKey, o);
     log(`  ${orders.length} orders`);
@@ -97,7 +98,9 @@ export async function runImport(db: DB, opts: ImportOptions): Promise<{ stats: L
   const runTag = `import-run-${run!.id}`;
 
   log('loading into the database');
-  const { stats } = await loadAll(db, { orders: sourceOrders, kb01: kb.products, project, details: kb.details, prices: kb.prices, qa: kb.qa, rules: kb.rules, sheets: kb.sheets }, nameMap, canonical, runTag);
+  const { stats } = await loadAll(db, { orders: sourceOrders, kb01: kb.products, project, details: kb.details, prices: kb.prices, qa: kb.qa, rules: kb.rules, sheets: kb.sheets }, nameMap, canonical, runTag, opts.importAnyway);
+  if (stats.orders.possibleDuplicates.length) warnings.push(`${stats.orders.possibleDuplicates.length} 张单可能已经在系统里，没有导入 orders look like ones already in the app and were left out: NO ${stats.orders.possibleDuplicates.slice(0, 20).map((x) => x.no).join(', ')}`);
+  if (stats.payments.toCheck.length) warnings.push(`${stats.payments.toCheck.length} 张单的已收款和系统不一样，请核对 orders where money received differs, please check (file ≠ app): ${stats.payments.toCheck.slice(0, 20).join(' · ')}`);
   await nameMap.save(mapPath);
 
   const recon = reconcile(sourceOrders, await countImported(db));

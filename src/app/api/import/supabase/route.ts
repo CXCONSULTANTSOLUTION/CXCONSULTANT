@@ -13,5 +13,5 @@ export const POST = api({ roles: ['boss'] }, async ({ req, user, requestId }) =>
     if (!(v instanceof File)) throw new HttpError(400, '文件不对 Invalid file');
     files.push({ name: v.name, text: (await v.text()).replace(/^\uFEFF/, '') });
   }
-  return json(await importSupabase(getDb(), user, files, form.get('apply') === '1', requestId));
+  return json(await importSupabase(getDb(), user, files, form.get('apply') === '1', requestId, new Set(form.getAll('importAnyway').map(String))));
 });

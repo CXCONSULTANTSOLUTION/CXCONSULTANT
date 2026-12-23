@@ -3,15 +3,21 @@
  *  - orders are keyed by import_key (sheet + row, or the current system's NO);
  *  - an imported order that has been edited in the app (updated_by set) is never overwritten;
  *  - app-created data is never touched or deleted;
- *  - import payments use receipt numbers IMP-<order_no>-D / -B and are inserted once.
+ *  - import payments use receipt numbers IMP-<order_no>-D / -B and are inserted once;
+ *    money received later in the current system is added as IMP-<order_no>-R2, -R3…;
+ *  - a customer already in the app (same name + passport last 4) is used, not created again;
+ *  - an order that looks like one typed into the app is left out and reported (duplicates.ts).
  * Everything runs in one transaction.
  */
-import { eq, isNotNull, like, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, like, notLike, or, sql } from 'drizzle-orm';
 import type { DB, Tx } from '../db/client';
 import { agents, auditLog, customers, orders, payments, products, qa, settings, suppliers, users, kbSheets } from '../db/schema';
 import { d, toMoney } from '../domain/money';
-import { importReceiptNo } from '../domain/numbering';
+import { importReceiptNo, isOldPaidReceipt } from '../domain/numbering';
+import { netReceived } from '../domain/orderMath';
 import { nextOrderNo } from '../services/orders';
+import { todayKL } from '../time';
+import { findPossibleDuplicates, personKey, type PossibleDuplicate } from './duplicates';
 import { nameKey } from './normalize';
 import type { NameMap } from './namemap';
 import type { KbProduct, KbQa, KbRule, KbSheet, SourceOrder } from './sources';
@@ -20,9 +26,9 @@ export interface LoadStats {
   products: { created: number; updated: number; keptBossEdits: number };
   agents: { created: number };
   suppliers: { created: number };
-  customers: { created: number; updated: number };
-  orders: { created: number; updated: number; skippedEditedInApp: number; noStaff: number; noProduct: number };
-  payments: { created: number; existing: number; skippedNonPositive: number };
+  customers: { created: number; updated: number; linked: number };
+  orders: { created: number; updated: number; skippedEditedInApp: number; noStaff: number; noProduct: number; possibleDuplicates: PossibleDuplicate[] };
+  payments: { created: number; existing: number; skippedNonPositive: number; addedLater: number; toCheck: string[] };
   qa: { created: number; updated: number; skippedDecided: number };
   rules: number;
 }
@@ -174,14 +180,16 @@ export async function loadAll(
   map: NameMap,
   canonical: Map<string, string>,
   runBy: string,
+  /** import keys the Boss confirmed are different orders, although they look like one in the app */
+  importAnyway: ReadonlySet<string> = new Set(),
 ): Promise<{ stats: LoadStats; resolved: Map<string, ResolvedNames> }> {
   const stats: LoadStats = {
     products: { created: 0, updated: 0, keptBossEdits: 0 },
     agents: { created: 0 },
     suppliers: { created: 0 },
-    customers: { created: 0, updated: 0 },
-    orders: { created: 0, updated: 0, skippedEditedInApp: 0, noStaff: 0, noProduct: 0 },
-    payments: { created: 0, existing: 0, skippedNonPositive: 0 },
+    customers: { created: 0, updated: 0, linked: 0 },
+    orders: { created: 0, updated: 0, skippedEditedInApp: 0, noStaff: 0, noProduct: 0, possibleDuplicates: [] },
+    payments: { created: 0, existing: 0, skippedNonPositive: 0, addedLater: 0, toCheck: [] },
     qa: { created: 0, updated: 0, skippedDecided: 0 },
     rules: 0,
   };
@@ -216,13 +224,28 @@ export async function loadAll(
       (await tx.select({ id: users.id, staffName: users.staffName }).from(users).where(isNotNull(users.staffName))).map((u) => [u.staffName!.toUpperCase(), u.id]),
     );
 
+    const dups = await findPossibleDuplicates(tx, input.orders, (o) => resolved.get(o.importKey)!.product);
+    stats.orders.possibleDuplicates = dups.filter((x) => !importAnyway.has(x.importKey));
+    const leftOut = new Set(stats.orders.possibleDuplicates.map((x) => x.importKey));
+    const incoming = input.orders.filter((o) => !leftOut.has(o.importKey));
+
     // customers: one per name + passport last 4 (across both sources)
     const custKey = (o: SourceOrder) => `cust:${nameKey(o.customerName)}:${o.passportLast4 ?? '-'}`;
     const groups = new Map<string, SourceOrder[]>();
-    for (const o of input.orders) (groups.get(custKey(o)) ?? groups.set(custKey(o), []).get(custKey(o))!).push(o);
+    for (const o of incoming) (groups.get(custKey(o)) ?? groups.set(custKey(o), []).get(custKey(o))!).push(o);
     const existingCust = new Map(
       (await tx.select({ id: customers.id, importKey: customers.importKey }).from(customers).where(isNotNull(customers.importKey))).map((c) => [c.importKey!, c.id]),
     );
+    // customers typed into the app or brought in from Reminder Hub have no "cust:" key
+    const appCust = new Map<string, number>();
+    for (const c of await tx
+      .select({ id: customers.id, name: customers.name, last4: customers.passportLast4 })
+      .from(customers)
+      .where(and(isNull(customers.erasedAt), or(isNull(customers.importKey), notLike(customers.importKey, 'cust:%'))))
+      .orderBy(customers.id)) {
+      const k = personKey(c.name, c.last4);
+      if (!appCust.has(k)) appCust.set(k, c.id);
+    }
     const customerIds = new Map<string, number>();
     for (const [key, os] of groups) {
       const sorted = [...os].sort((a, b) => a.orderDate.localeCompare(b.orderDate));
@@ -238,9 +261,33 @@ export async function loadAll(
       };
       const id = existingCust.get(key);
       if (id) {
-        await tx.update(customers).set(values).where(eq(customers.id, id));
+        // never blank something filled in by the app; the later expiry wins (as in the Reminder Hub import)
+        await tx
+          .update(customers)
+          .set({
+            name: values.name,
+            contact: sql`coalesce(${values.contact}::text, ${customers.contact})`,
+            currentPass: sql`coalesce(${values.currentPass}::text, ${customers.currentPass})`,
+            passExpiry: sql`greatest(${values.passExpiry}::date, ${customers.passExpiry})`,
+            ownerUserId: sql`coalesce(${values.ownerUserId}::int, ${customers.ownerUserId})`,
+          })
+          .where(eq(customers.id, id));
         customerIds.set(key, id);
         stats.customers.updated++;
+      } else if (appCust.has(personKey(latest.customerName, latest.passportLast4))) {
+        // already in the app: use that customer and only fill in what is empty
+        const appId = appCust.get(personKey(latest.customerName, latest.passportLast4))!;
+        await tx
+          .update(customers)
+          .set({
+            contact: sql`coalesce(${customers.contact}, ${values.contact}::text)`,
+            currentPass: sql`coalesce(${customers.currentPass}, ${values.currentPass}::text)`,
+            passExpiry: sql`greatest(${customers.passExpiry}, ${values.passExpiry}::date)`,
+            ownerUserId: sql`coalesce(${customers.ownerUserId}, ${values.ownerUserId}::int)`,
+          })
+          .where(eq(customers.id, appId));
+        customerIds.set(key, appId);
+        stats.customers.linked++;
       } else {
         const [row] = await tx.insert(customers).values({ ...values, importKey: key }).returning({ id: customers.id });
         customerIds.set(key, row!.id);
@@ -255,12 +302,17 @@ export async function loadAll(
       ),
     );
     const existingReceipts = new Set((await tx.select({ r: payments.receiptNo }).from(payments).where(like(payments.receiptNo, 'IMP-%'))).map((p) => p.r));
+    // payments already on the orders in this file, to see what was received since the last import
+    const paid = new Map<number, (typeof payments.$inferSelect)[]>();
+    const knownIds = incoming.map((o) => existingOrders.get(o.importKey)?.id).filter((x): x is number => x !== undefined);
+    for (let i = 0; i < knownIds.length; i += 5000)
+      for (const p of await tx.select().from(payments).where(inArray(payments.orderId, knownIds.slice(i, i + 5000)))) (paid.get(p.orderId) ?? paid.set(p.orderId, []).get(p.orderId)!).push(p);
     const audits: (typeof auditLog.$inferInsert)[] = [];
     const flushAudits = async () => {
       if (audits.length) await tx.insert(auditLog).values(audits.splice(0, audits.length));
     };
 
-    for (const o of input.orders) {
+    for (const o of incoming) {
       const r = resolved.get(o.importKey)!;
       const staffUserId = r.staff ? (staffIds.get(r.staff.toUpperCase()) ?? null) : null;
       if (!staffUserId) stats.orders.noStaff++;
@@ -308,6 +360,38 @@ export async function loadAll(
 
       // payments: deposit (押金) and, for CX_2026 rows with 支付日期, the balance
       const total = d(o.sell).plus(o.extra).minus(o.adjCost);
+      const before = paid.get(orderId);
+      if (o.source === 'export' && before?.length) {
+        // 押金 in the current system is everything received so far: add only what is new. Payments
+        // typed into the app count too, so money entered in both places is not added twice.
+        const target = o.payDate && total.greaterThan(o.deposit) ? total : d(o.deposit);
+        const more = target.minus(netReceived(before));
+        // the Boss confirmed the balance as paid here; the current system never recorded it
+        const confirmedHere = more.lessThan(0) && before.some((p) => isOldPaidReceipt(p.receiptNo) && !p.reversedByPaymentId);
+        if (more.isZero() || confirmedHere) stats.payments.existing++;
+        else if (more.lessThan(0) || before.some((p) => p.kind === 'refund' || p.kind === 'reversal')) {
+          // refunded, reversed, or lower than the app: only the Boss can tell which side is right
+          stats.payments.toCheck.push(`NO ${o.importKey.split(':').pop()} (${orderNo}): ${o.currency} ${toMoney(target)} ≠ ${toMoney(netReceived(before))}`);
+        } else {
+          let n = 2;
+          while (existingReceipts.has(`IMP-${orderNo}-R${n}`)) n++;
+          const receiptNo = `IMP-${orderNo}-R${n}`;
+          await tx.insert(payments).values({
+            orderId,
+            kind: target.greaterThanOrEqualTo(total) ? 'balance' : 'deposit',
+            amount: toMoney(more),
+            method: o.payMethod,
+            // the current system keeps only a running total, so without a confirmed date it is today
+            paidOn: o.payDate ?? todayKL(),
+            receiptNo,
+            source: 'import',
+          });
+          existingReceipts.add(receiptNo);
+          stats.payments.addedLater++;
+        }
+        if (audits.length >= 500) await flushAudits();
+        continue;
+      }
       const pays: { kind: 'deposit' | 'balance'; amount: ReturnType<typeof d>; paidOn: string; method: string | null }[] = [];
       if (o.deposit !== 0) pays.push({ kind: 'deposit', amount: d(o.deposit), paidOn: o.orderDate, method: o.source === 'export' ? o.payMethod : null });
       if (o.payDate) pays.push({ kind: 'balance', amount: total.minus(o.deposit), paidOn: o.payDate, method: o.payMethod });

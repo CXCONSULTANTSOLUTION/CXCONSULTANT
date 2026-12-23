@@ -18,5 +18,14 @@ export function importReceiptNo(orderNo: string, kind: 'deposit' | 'balance'): s
   return `IMP-${orderNo}-${kind === 'deposit' ? 'D' : 'B'}`;
 }
 
+/** Balance of an old completed order the Boss confirmed as paid: IMP-<order_no>-C (then -C2… after a reversal). */
+export function oldPaidReceiptNo(orderNo: string, taken: string[]): string {
+  let n = 1;
+  const no = () => `IMP-${orderNo}-C${n === 1 ? '' : n}`;
+  while (taken.includes(no())) n++;
+  return no();
+}
+export const isOldPaidReceipt = (receiptNo: string) => /^IMP-.+-C\d*$/.test(receiptNo);
+
 export const ORDER_NO_RE = /^CXO-\d{4}-\d{4,}$/;
 export const RECEIPT_NO_RE = /^CXR-\d{5,}$/;

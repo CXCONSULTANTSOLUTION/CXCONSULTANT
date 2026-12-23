@@ -10,6 +10,11 @@ export function cleanText(v: unknown): string {
   return String(v).normalize('NFKC').replace(/[​ ]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+/** Supabase's SQL Editor writes empty cells as the word null (its Table Editor leaves them empty). */
+export function nullsToEmpty(rows: string[][]): string[][] {
+  return rows.map((r) => r.map((c) => (/^(null|NULL)$/.test(c.trim()) ? '' : c)));
+}
+
 /** Blank-like values from the sheets ("", "None", "-", 0). */
 export function isBlank(v: unknown): boolean {
   if (v === null || v === undefined) return true;
@@ -81,6 +86,9 @@ export function parseDate(v: unknown, defaultYear = 2026): string | null {
  */
 export function passportLast4(v: unknown): string | null {
   const s = cleanText(v).toUpperCase().replace(/[\s-]/g, '');
+  // already masked before the import: "5678" or "****5678"
+  const masked = /^[*X•]*([A-Z0-9]{4})$/.exec(s);
+  if (masked && /\d/.test(masked[1]!)) return masked[1]!;
   if (!/^[A-Z0-9]{6,15}$/.test(s) || !/\d/.test(s)) return null;
   return s.slice(-4);
 }
