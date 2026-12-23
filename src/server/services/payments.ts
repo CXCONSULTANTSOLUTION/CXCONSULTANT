@@ -49,7 +49,8 @@ export async function recordPayment(db: DB, user: SessionUser, input: z.input<ty
   if (data.kind === 'refund' && user.role !== 'boss') {
     throw new HttpError(403, '员工不能直接记录退款，请申请退款 Staff must request a refund instead');
   }
-  return db.transaction(async (tx) => {
+  let paidInFull = false;
+  const created = await db.transaction(async (tx) => {
     const scope = orderScope(user);
     const [order] = await tx
       .select({ id: orders.id, cancelled: orders.cancelled, currency: orders.currency, sellPrice: orders.sellPrice, extraFee: orders.extraFee })
@@ -95,9 +96,15 @@ export async function recordPayment(db: DB, user: SessionUser, input: z.input<ty
       .returning();
     await writeAudit(tx, { userId: user.id, entity: 'payment', entityId: p!.id, action: 'create', after: p, requestId });
     // paid in full: the knowledge-base answers used with this customer are "proven"
-    if (data.kind !== 'refund' && d(amount).gte(owed)) await (await import('./knowledge')).markProvenForOrder(tx, order.id);
+    if (data.kind !== 'refund' && d(amount).gte(owed)) {
+      await (await import('./knowledge')).markProvenForOrder(tx, order.id);
+      paidInFull = true;
+    }
     return p!;
   });
+  // live reminder to the Boss, after the payment is saved
+  if (paidInFull) await (await import('./liveAlerts')).notifyPaidInFull(db, created.orderId, created.receiptNo);
+  return created;
 }
 
 /** Boss-only: cancel a wrong payment with a reversal record and a reason. */

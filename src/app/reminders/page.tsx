@@ -6,6 +6,7 @@ import { listReminders, type ReminderItem } from '@/server/services/reminders';
 import { todayKL } from '@/server/time';
 import { money } from '@/components/fmt';
 import { NewReminderForm, ReminderButtons } from '@/components/ReminderControls';
+import { Countdown } from '@/components/Countdown';
 
 export const dynamic = 'force-dynamic';
 
@@ -107,7 +108,8 @@ export default async function RemindersPage({ searchParams }: { searchParams: Pr
             <article className="rh-row" key={r.key}>
               <div>
                 <div className="rh-when-t" style={r.overdue ? { color: 'var(--red)' } : undefined}>{d ? r.dueOn.slice(5) : '—'}</div>
-                <div className="rh-when-d">{d ? `${r.dueOn.slice(0, 4)} · ${WD[d.getUTCDay()]}` : '未设日期 No date'}</div>
+                <div className="rh-when-d">{d ? `${r.dueOn.slice(0, 4)} · ${WD[d.getUTCDay()]}` : '未设日期 No date'}{r.at && <> · <b>{new Date(Date.parse(r.at) + 8 * 3600_000).toISOString().slice(11, 16)}</b></>}</div>
+                {r.at && <div style={{ marginTop: 6 }}><Countdown at={r.at} /></div>}
               </div>
               <div>
                 <h3 className="rh-name">{r.title}</h3>

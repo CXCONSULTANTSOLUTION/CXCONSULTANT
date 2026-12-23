@@ -39,7 +39,7 @@
 2. **Telegram 机器人**：在 Telegram 找 @BotFather → `/newbot` → 记下 token 和用户名，填到 `TELEGRAM_BOT_TOKEN`、`TELEGRAM_BOT_USERNAME`；自己编一个 `TELEGRAM_WEBHOOK_SECRET`。Create the bot with BotFather and type the values into Railway.
 3. 重新部署后，老板登录 → 右上角名字「⚙ 我的设置」→ 按「连接机器人 Connect the bot」一次，再按「连接 Telegram」。Redeploy, then in My settings press "Connect the bot" once and "Link Telegram".
 4. 每个员工在「我的设置」按「连接 Telegram」，在 Telegram 按 Start。Each person links their own Telegram from My settings.
-5. **定时任务 Cron**：Railway 项目里再加一个服务（同一个 GitHub 仓库）→ Settings → **Cron Schedule** 填 `*/15 * * * *`，**Start Command** 填 `npm run cron`，Variables 只要 `APP_BASE_URL` 和 `CRON_SECRET`（和网站服务一样）。It re-sends overdue decisions, sends the Boss's daily summary (default 20:00) and the staff 09:00 reminders.
+5. **定时任务 Cron**：Railway 项目里再加一个服务（同一个 GitHub 仓库）→ Settings → **Cron Schedule** 填 `*/5 * * * *`（每 5 分钟，即时提醒更准时），**Start Command** 填 `npm run cron`，Variables 只要 `APP_BASE_URL` 和 `CRON_SECRET`（和网站服务一样）。It sends the live reminders (submissions, balances, follow-ups), re-sends overdue decisions, the Boss's daily summary (default 20:00) and the staff 09:00 list. Railway's shortest cron interval is 5 minutes.
 6. AI 用量：老板在「知识库」页底部看每人本月用了多少。每人每天默认最多 200 次。AI usage per person is at the bottom of the Knowledge page; the default cap is 200 drafts per person per day.
 
 ## 2. 账号 Accounts

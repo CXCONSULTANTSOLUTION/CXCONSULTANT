@@ -48,6 +48,8 @@ export interface ReminderItem {
   orderNo: string | null;
   staffName: string | null;
   reminderId: number | null;
+  /** exact moment (submissions), for a live countdown */
+  at?: string;
   /** true when no due date is set (sorted after dated items) */
   noDate?: boolean;
 }
@@ -88,7 +90,7 @@ export async function listReminders(db: DB, user: SessionUser): Promise<Reminder
     const left = diff < 0
       ? `已逾期 ${diff > -3600_000 ? Math.max(1, Math.floor(-diff / 60_000)) + ' 分钟' : diff > -86_400_000 ? Math.floor(-diff / 3600_000) + ' 小时' : Math.floor(-diff / 86_400_000) + ' 天'} Late`
       : diff < 86_400_000 ? `还有 ${Math.max(1, Math.ceil(diff / 3600_000))} 小时 Hours left` : `还有 ${Math.floor(diff / 86_400_000)} 天 Days left`;
-    out.push({ key: `sub-${r.id}`, kind: 'submit', dueOn: kl.toISOString().slice(0, 10), overdue: diff < 0, title: `递交 Submit: ${r.customer}${r.product ? ` · ${r.product}` : ''}`, detail: `${when} · ${left}`, currency: null, amount: null, orderId: r.id, orderNo: r.order_no, staffName: r.staff_name, reminderId: null });
+    out.push({ key: `sub-${r.id}`, kind: 'submit', at: at.toISOString(), dueOn: kl.toISOString().slice(0, 10), overdue: diff < 0, title: `递交 Submit: ${r.customer}${r.product ? ` · ${r.product}` : ''}`, detail: `${when} · ${left}`, currency: null, amount: null, orderId: r.id, orderNo: r.order_no, staffName: r.staff_name, reminderId: null });
   }
 
   const fu = (await db.execute(sql`

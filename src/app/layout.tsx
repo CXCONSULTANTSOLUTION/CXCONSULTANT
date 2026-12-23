@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { optionalPageUser } from '@/server/auth/page';
 import { LogoutButton } from '@/components/LogoutButton';
+import { LiveBell } from '@/components/LiveBell';
 import { getDb } from '@/server/db/client';
 import { openEscalationCount } from '@/server/services/escalations';
 import './globals.css';
@@ -44,6 +45,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             {chats && <Link href="/kb">知识库 Knowledge</Link>}
             {user.role === 'boss' && <Link href="/users">账号 Users</Link>}
             <span className="spacer" />
+            {chats && <LiveBell />}
             {user.role !== 'finance' && <Link href="/orders/new" className="btn" style={{ color: '#fff', padding: '3px 10px' }}>+ 新订单 New order</Link>}
             <Link href="/me" className="muted">{user.name} ⚙</Link>
             <LogoutButton />

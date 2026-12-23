@@ -74,6 +74,12 @@ export async function handleTelegramUpdate(db: DB, update: TgUpdate): Promise<vo
   }
 
   const cb = update.callback_query;
+  const snooze = cb?.data ? /^snz:(\d+)$/.exec(cb.data) : null;
+  if (cb && snooze && cb.from?.id) {
+    const { snoozeAlert } = await import('./liveAlerts');
+    await snoozeAlert(db, Number(snooze[1]), String(cb.from.id), cb.id, cb.message?.chat?.id && cb.message.message_id ? { chatId: cb.message.chat.id, messageId: cb.message.message_id, text: cb.message.text ?? '' } : undefined);
+    return;
+  }
   if (cb?.data && cb.from?.id) {
     const m = /^esc:(\d+):([ar])$/.exec(cb.data);
     if (!m) return void (await tgCall('answerCallbackQuery', { callback_query_id: cb.id }));
@@ -175,6 +181,7 @@ export async function runScheduledJobs(db: DB, now = new Date()) {
   const asSession = (u: (typeof linked)[number]): SessionUser => ({ id: u.id, name: u.name, username: u.username, role: u.role as Role, staffName: u.staffName, mustChangePassword: false, sessionId: 0 });
 
   const overdue = await resendOverdue(db, now);
+  const live = await (await import('./liveAlerts')).sendLiveAlerts(db, now);
   const summary = await onceADay(db, 'boss_summary', s?.summaryAt ?? '20:00', now, async () => {
     for (const u of linked.filter((x) => x.role === 'boss')) await tgSend(u.chat!, await bossSummaryText(db, asSession(u), today));
   });
@@ -184,7 +191,7 @@ export async function runScheduledJobs(db: DB, now = new Date()) {
       if (text) await tgSend(u.chat!, text);
     }
   });
-  return { overdueResent: overdue, summarySent: summary, digestSent: digest };
+  return { overdueResent: overdue, summarySent: summary, digestSent: digest, liveSent: live.sent, liveResent: live.resent };
 }
 
 /** Boss: point the bot's webhook at this app (uses TELEGRAM_WEBHOOK_SECRET). */

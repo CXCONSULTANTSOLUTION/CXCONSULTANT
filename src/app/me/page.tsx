@@ -2,13 +2,14 @@ import { eq } from 'drizzle-orm';
 import { requirePageUser } from '@/server/auth/page';
 import { getDb } from '@/server/db/client';
 import { users } from '@/server/db/schema';
-import { TelegramLink, ToneForm, WebhookSetup } from '@/components/MySettings';
+import { AlertPrefsForm, TelegramLink, ToneForm, WebhookSetup } from '@/components/MySettings';
+import { DEFAULT_PREFS } from '@/server/services/liveAlerts';
 
 export const dynamic = 'force-dynamic';
 
 export default async function MePage() {
   const user = await requirePageUser();
-  const [me] = await getDb().select({ chat: users.telegramChatId, tone: users.toneSignoff }).from(users).where(eq(users.id, user.id)).limit(1);
+  const [me] = await getDb().select({ chat: users.telegramChatId, tone: users.toneSignoff, prefs: users.alertPrefs }).from(users).where(eq(users.id, user.id)).limit(1);
   const configured = !!process.env.TELEGRAM_BOT_TOKEN && !!process.env.TELEGRAM_BOT_USERNAME;
   return (
     <>
@@ -25,6 +26,12 @@ export default async function MePage() {
         {configured ? <TelegramLink linked={!!me?.chat} /> : <p className="warn">Telegram 还没设置：老板要先在 Railway 加 TELEGRAM_BOT_TOKEN 和 TELEGRAM_BOT_USERNAME。Telegram is not set up yet.</p>}
         {user.role === 'boss' && configured && <p style={{ marginTop: 10 }}>第一次设置或换了网址后按一次 Press once after first setup: <WebhookSetup /></p>}
       </div>
+      {(user.role === 'boss' || user.role === 'staff') && (
+        <>
+          <h2>即时提醒 Live reminders (Telegram)</h2>
+          <div className="card"><AlertPrefsForm value={{ ...DEFAULT_PREFS, ...(me?.prefs ?? {}) }} isBoss={user.role === 'boss'} /></div>
+        </>
+      )}
       {(user.role === 'boss' || user.role === 'staff') && (
         <>
           <h2>AI 回复的语气 AI reply style</h2>

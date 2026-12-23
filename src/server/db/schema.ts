@@ -84,6 +84,11 @@ export const users = pgTable(
     agentId: integer('agent_id'),
     telegramChatId: text('telegram_chat_id'),
     toneSignoff: text('tone_signoff'),
+    /** live alerts: which kinds to send and quiet hours (KL time) */
+    alertPrefs: jsonb('alert_prefs')
+      .$type<{ submit: boolean; collect: boolean; follow: boolean; paid: boolean; quietStart: string; quietEnd: string }>()
+      .notNull()
+      .default({ submit: true, collect: true, follow: true, paid: true, quietStart: '22:00', quietEnd: '08:00' }),
     active: boolean('active').notNull().default(true),
     mustChangePassword: boolean('must_change_password').notNull().default(true),
     failedLogins: integer('failed_logins').notNull().default(0),
@@ -439,6 +444,21 @@ export const aiUsage = pgTable(
     purpose: varchar('purpose', { length: 30 }).notNull(),
   },
   (t) => [index('ai_usage_user_at_idx').on(t.userId, t.at)],
+);
+
+/** Live alerts already sent (each alert key once per person); snoozed ones are sent again at resend_at. */
+export const alertLog = pgTable(
+  'alert_log',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    key: varchar('key', { length: 120 }).notNull(),
+    userId: integer('user_id').notNull(),
+    text: text('text').notNull(),
+    url: text('url'),
+    sentAt: ts('sent_at').notNull().defaultNow(),
+    resendAt: ts('resend_at'),
+  },
+  (t) => [uniqueIndex('alert_log_key_user_uq').on(t.key, t.userId), index('alert_log_resend_idx').on(t.resendAt)],
 );
 
 /** Scheduled jobs: when each last ran (daily summary, staff digest), so a job runs once a day. */
