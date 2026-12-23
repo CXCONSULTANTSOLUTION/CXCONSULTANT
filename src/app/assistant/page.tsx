@@ -29,7 +29,7 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
   const initial = await listConversations(db, user);
   return (
     <>
-      <h1>AI 回复 AI replies <span className="muted" style={{ fontSize: 13, fontWeight: 400 }}>· AI 只写草稿，你自己复制到微信/WhatsApp 发送 The AI only drafts; you send it yourself</span></h1>
+      <h1 className="sr-only">AI 回复 AI replies</h1>
       <AssistantChat initial={initial} today={todayKL()} startCustomer={startCustomer} startOrder={startOrder} />
     </>
   );

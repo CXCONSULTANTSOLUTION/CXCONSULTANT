@@ -1,11 +1,11 @@
 'use client';
 /**
- * AI 回复 screen in WhatsApp style. Staff paste what the customer said (or a screenshot), the AI
+ * AI 回复 screen in WeChat style (phone: chat list → full-screen chat; desktop: two panes). Staff paste what the customer said (or a screenshot), the AI
  * drafts a reply, staff edit it and press "复制并保存" to copy it into WeChat/WhatsApp themselves.
  * "告诉 AI" mode understands "Tan Ah Kow paid": it shows a confirm card and records nothing
  * until Confirm is pressed.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { send } from './client';
 import { STAGE_OPTIONS } from './stageOptions';
 
@@ -24,7 +24,19 @@ type Pending =
   | { kind: 'note'; text: string; tone?: 'ok' | 'error' };
 
 const fmtMoney = (cur: string, v: string | number) => `${cur} ${Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const timeOf = (iso: string) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** WeChat-style time: only the clock for today, otherwise the date (and the clock inside a chat). */
+const wxTime = (iso: string, today: string, withClock: boolean) => {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kuala_Lumpur' });
+  const clock = d.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit' });
+  if (day === today) return clock;
+  const [y, m, dd] = day.split('-').map(Number);
+  const date = `${y === Number(today.slice(0, 4)) ? '' : `${y}年`}${m}月${dd}日`;
+  return withClock ? `${date} ${clock}` : date;
+};
+const TIME_GAP_MS = 5 * 60_000;
+const AVATAR_COLORS = ['#5b8def', '#e8a13a', '#6aa874', '#c9706b', '#8a7fc7', '#4aa3a8'];
+const avatarColor = (id: number) => AVATAR_COLORS[id % AVATAR_COLORS.length];
 const addDays = (d: string, n: number) => new Date(Date.parse(d + 'T00:00:00Z') + n * 86_400_000).toISOString().slice(0, 10);
 
 export function AssistantChat({ initial, today, startCustomer, startOrder }: { initial: Conv[]; today: string; startCustomer: { id: number; name: string } | null; startOrder: number | null }) {
@@ -39,6 +51,8 @@ export function AssistantChat({ initial, today, startCustomer, startOrder }: { i
   const [image, setImage] = useState<{ id: number; url: string } | null>(null);
   const [pending, setPending] = useState<Pending[]>([]);
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<'list' | 'chat'>(startCustomer ? 'chat' : 'list'); // phones show one at a time
+  const [more, setMore] = useState(false);
   const body = useRef<HTMLDivElement>(null);
 
   const scroll = () => setTimeout(() => body.current?.scrollTo({ top: body.current.scrollHeight, behavior: 'smooth' }), 50);
@@ -67,7 +81,15 @@ export function AssistantChat({ initial, today, startCustomer, startOrder }: { i
     return () => clearTimeout(t);
   }, [q]);
 
-  const pick = (c: { id: number; name: string } | null) => { setCust(c); setPending([]); setOrderId(null); };
+  const pick = (c: { id: number; name: string } | null) => {
+    setView('chat');
+    setMore(false);
+    if (c?.id === cust?.id) return scroll(); // back to the same chat: keep the unsent draft
+    setCust(c);
+    setPending([]);
+    setOrderId(null);
+  };
+  const switchMode = (m: 'customer' | 'command') => { setMode(m); setMore(false); };
 
   async function upload(f: File) {
     const fd = new FormData();
@@ -75,6 +97,7 @@ export function AssistantChat({ initial, today, startCustomer, startOrder }: { i
     const r = await fetch('/api/files', { method: 'POST', body: fd, credentials: 'same-origin' });
     const data = (await r.json()) as { id?: number; error?: string };
     if (!r.ok || !data.id) return note(data.error ?? '上传失败 Upload failed', 'error');
+    setMore(false);
     setImage({ id: data.id, url: URL.createObjectURL(f) });
   }
 
@@ -157,53 +180,84 @@ export function AssistantChat({ initial, today, startCustomer, startOrder }: { i
   }
 
   return (
-    <div className="wa">
+    <div className={`wa ${view}`}>
       <div className="wa-list">
-        <div className="search"><input placeholder="搜索客户 Search customer" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="wa-title">AI 回复 AI replies</div>
+        <div className="search"><input aria-label="搜索客户 Search customer" placeholder="🔍 搜索客户 Search" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="items">
-          <div className={`wa-item ${!cust ? 'on' : ''}`} onClick={() => pick(null)}>
-            <div className="wa-avatar" style={{ background: '#8696a0' }}>+</div>
-            <div className="t"><div className="n">新客户 / 不选 New customer</div><div className="p">还没有客户记录时用 Use before the customer exists</div></div>
-          </div>
+          <button type="button" className={`wa-item ${!cust ? 'on' : ''}`} onClick={() => pick(null)}>
+            <span className="wa-avatar" style={{ background: '#07c160' }}>＋</span>
+            <span className="t"><span className="n">新客户 New customer</span><span className="p">还没有客户记录时用 Use before the customer exists</span></span>
+          </button>
           {convs.map((c) => (
-            <div key={c.id} className={`wa-item ${cust?.id === c.id ? 'on' : ''}`} onClick={() => pick({ id: c.id, name: c.name })}>
-              <div className="wa-avatar">{c.name.slice(0, 1)}</div>
-              <div className="t"><div className="n">{c.name}</div><div className="p">{c.lastText ?? (c.openOrders ? `${c.openOrders} 个进行中订单 open orders` : '')}</div></div>
-              {c.lastAt && <div className="muted" style={{ fontSize: 11 }}>{timeOf(c.lastAt)}</div>}
-            </div>
+            <button type="button" key={c.id} className={`wa-item ${cust?.id === c.id ? 'on' : ''}`} onClick={() => pick({ id: c.id, name: c.name })}>
+              <span className="wa-avatar" style={{ background: avatarColor(c.id) }}>{c.name.slice(0, 1)}</span>
+              <span className="t">
+                <span className="top"><span className="n">{c.name}</span>{c.lastAt && <span className="when">{wxTime(c.lastAt, today, false)}</span>}</span>
+                <span className="p">{c.lastText ?? (c.openOrders ? `${c.openOrders} 个进行中订单 open orders` : '')}</span>
+              </span>
+            </button>
           ))}
         </div>
       </div>
 
       <div className="wa-chat">
         <div className="wa-head">
+          <button type="button" className="wa-back" aria-label="返回 Back" onClick={() => setView('list')}>‹</button>
           <b>{cust ? cust.name : '新客户 New customer'}</b>
-          {!cust && <span className="muted" style={{ fontSize: 12 }}>没选客户时，对话不会存进客户记录 Not saved to a customer until you pick one</span>}
-          {ords.length > 0 && (
-            <select value={orderId ?? ''} onChange={(e) => setOrderId(e.target.value ? Number(e.target.value) : null)}>
-              <option value="">— 不选订单 No order —</option>
-              {ords.map((o) => <option key={o.id} value={o.id}>{o.orderNo} · {o.productName ?? '?'} · {STAGE_OPTIONS.find(([v]) => v === o.stage)?.[1]}{o.cancelled ? ' (取消)' : ''}</option>)}
-            </select>
-          )}
-          {orderId && <a href={`/orders/${orderId}`} target="_blank">打开订单 Open order ↗</a>}
         </div>
+        {(ords.length > 0 || orderId) && (
+          <div className="wa-order">
+            {ords.length > 0 && (
+              <select aria-label="订单 Order" value={orderId ?? ''} onChange={(e) => setOrderId(e.target.value ? Number(e.target.value) : null)}>
+                <option value="">— 不选订单 No order —</option>
+                {ords.map((o) => <option key={o.id} value={o.id}>{o.orderNo} · {o.productName ?? '?'} · {STAGE_OPTIONS.find(([v]) => v === o.stage)?.[1]}{o.cancelled ? ' (取消)' : ''}</option>)}
+              </select>
+            )}
+            {orderId && <a href={`/orders/${orderId}`} target="_blank">打开订单 Open ↗</a>}
+          </div>
+        )}
 
-        <div className="wa-body" ref={body}>
-          {msgs.length === 0 && pending.length === 0 && <div className="wa-day">贴上客户的消息，AI 帮你回 Paste what the customer said and the AI drafts a reply</div>}
-          {msgs.map((m) => (
-            <div key={m.id} className={`bub ${m.direction === 'customer' ? 'cus' : 'me'}`}>
-              {m.imageFileId && <img src={`/api/files/${m.imageFileId}`} alt="截图 screenshot" />}
-              {m.direction === 'customer' ? m.text : m.sentText}
-              <div className="meta">{m.direction === 'staff' && m.aiDraft && m.aiDraft !== m.sentText ? '改过 AI 草稿 · ' : ''}{m.byName ? `${m.byName} · ` : ''}{timeOf(m.createdAt)}</div>
+        <div className="wa-body" ref={body} onClick={() => setMore(false)}>
+          {msgs.length === 0 && pending.length === 0 && (
+            <div className="wa-day">
+              贴上客户的消息，AI 帮你写回复，你再复制到微信/WhatsApp 发送<br />Paste what the customer said. The AI drafts a reply; you send it yourself.
+              {!cust && <><br />没选客户时，对话不会保存 Not saved until you pick a customer</>}
             </div>
-          ))}
-
+          )}
+          {msgs.map((m, i) => {
+            const mine = m.direction === 'staff';
+            const gap = i === 0 || Date.parse(m.createdAt) - Date.parse(msgs[i - 1]!.createdAt) > TIME_GAP_MS;
+            const meta = [m.byName, mine && m.aiDraft && m.aiDraft !== m.sentText ? '改过 AI 草稿 Edited' : null].filter(Boolean).join(' · ');
+            const body = mine ? m.sentText : m.text;
+            return (
+              <Fragment key={m.id}>
+                {gap && <div className="wa-day">{wxTime(m.createdAt, today, true)}</div>}
+                <div className={`wa-row ${mine ? 'me' : 'cus'}`}>
+                  <Avatar mine={mine} cust={cust} />
+                  <div className="col">
+                    {m.imageFileId && <img src={`/api/files/${m.imageFileId}`} alt="截图 screenshot" />}
+                    {body && <div className={`bub ${mine ? 'me' : 'cus'}`}>{body}</div>}
+                    {mine && meta && <div className="meta">{meta}</div>}
+                  </div>
+                </div>
+              </Fragment>
+            );
+          })}
           {pending.map((p, i) => {
             if (p.kind === 'note') return <div key={i} className="wa-day" style={{ whiteSpace: 'pre-wrap', color: p.tone === 'error' ? 'var(--out)' : undefined }}>{p.text.split('\n').map((line, j) => line.startsWith('/receipts/') ? <div key={j}><a href={line} target="_blank">打开收据 Open receipt ↗</a></div> : <div key={j}>{line}</div>)}</div>;
             if (p.kind === 'draft') {
               return (
                 <div key={i} style={{ display: 'contents' }}>
-                  <div className="bub cus">{p.imageFileId && <img src={`/api/files/${p.imageFileId}`} alt="截图" />}{p.customerText}<div className="meta">客户 Customer</div></div>
+                  <div className="wa-row cus">
+                    <Avatar mine={false} cust={cust} />
+                    <div className="col">
+                      {p.imageFileId && <img src={`/api/files/${p.imageFileId}`} alt="截图 screenshot" />}
+                      {p.customerText && <div className="bub cus">{p.customerText}</div>}
+                    </div>
+                  </div>
+                  <div className="wa-row me">
+                  <Avatar mine cust={cust} />
                   <div className="bub ai">
                     <div className="muted" style={{ fontSize: 12, marginBottom: 4 }}>🤖 AI 草稿（可以改）AI draft — edit before sending</div>
                     <textarea value={p.reply} onChange={(e) => update(i, { reply: e.target.value })} />
@@ -219,6 +273,7 @@ export function AssistantChat({ initial, today, startCustomer, startOrder }: { i
                       {p.escalationIds.length === 0 && <button className="secondary" onClick={() => escalate(p)}>上报老板 Ask the Boss</button>}
                       <button className="secondary" onClick={() => drop(i)}>不要 Discard</button>
                     </div>
+                  </div>
                   </div>
                 </div>
               );
@@ -246,29 +301,49 @@ export function AssistantChat({ initial, today, startCustomer, startOrder }: { i
           })}
         </div>
 
-        <div className="wa-foot">
-          <div className="modes">
-            <button className={mode === 'customer' ? '' : 'off'} onClick={() => setMode('customer')}>💬 客户说的 → 帮我回 Customer said</button>
-            <button className={mode === 'command' ? '' : 'off'} onClick={() => setMode('command')}>⚡ 告诉 AI Tell the AI</button>
-            {mode === 'command' && <button className="off" onClick={() => setText(`${cust?.name ?? 'Tan Ah Kow'} paid`)}>试试 Try: “{cust?.name ?? 'Tan Ah Kow'} paid”</button>}
-          </div>
-          {image && <div className="row"><img src={image.url} alt="" style={{ maxHeight: 60, borderRadius: 4 }} /> <button className="secondary" onClick={() => setImage(null)}>移除 Remove</button></div>}
+        <div className={`wa-foot ${more ? 'more' : ''}`}>
+          {mode === 'command' && (
+            <div className="wa-mode">
+              <span>⚡ 告诉 AI Tell the AI</span>
+              <button type="button" className="secondary" onClick={() => setText(`${cust?.name ?? 'Tan Ah Kow'} paid`)}>试试 Try: “{cust?.name ?? 'Tan Ah Kow'} paid”</button>
+              <button type="button" className="secondary" aria-label="退出 Close" onClick={() => switchMode('customer')}>✕</button>
+            </div>
+          )}
+          {image && <div className="wa-mode"><img src={image.url} alt="截图 screenshot" /><button type="button" className="secondary" onClick={() => setImage(null)}>移除 Remove</button></div>}
           <div className="send">
-            {mode === 'customer' && (
-              <label className="btn secondary" style={{ flexDirection: 'row', cursor: 'pointer' }} title="截图 Screenshot">📎<input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>
-            )}
             <textarea
+              rows={1}
               value={text}
+              onFocus={() => setMore(false)}
               onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void submit(); } }}
-              placeholder={mode === 'customer' ? '贴上客户的消息（Ctrl+Enter 发送）Paste the customer’s message' : '例如 e.g. “Tan Ah Kow paid” / “陈大文 已付 RM 500”'}
+              onKeyDown={(e) => {
+                // Like WeChat on a computer: Enter sends, Shift+Enter is a new line. On phones Enter stays a new line.
+                // isComposing: Enter that only picks a Chinese word must not send.
+                if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || busy) return;
+                if (!e.ctrlKey && !e.metaKey && window.matchMedia('(pointer: coarse)').matches) return;
+                e.preventDefault();
+                void submit();
+              }}
+              aria-label="消息 Message"
+              placeholder={mode === 'customer' ? '贴上客户的消息 Paste message' : '例如 “Tan Ah Kow paid” / “陈大文 已付 RM 500”'}
             />
-            <button disabled={busy || (!text.trim() && !image)} onClick={() => void submit()}>{busy ? '…' : mode === 'customer' ? '帮我回 Draft' : '发送 Send'}</button>
+            <button type="button" className="wa-plus" aria-label="更多 More" aria-expanded={more} onClick={() => { setMore(!more); scroll(); }}>＋</button>
+            <button type="button" className="wa-send" disabled={busy || (!text.trim() && !image)} onClick={() => void submit()}>{busy ? '…' : mode === 'customer' ? '帮我回 Draft' : '发送 Send'}</button>
+          </div>
+          <div className="wa-tools">
+            <button type="button" className={mode === 'customer' ? 'on' : ''} aria-pressed={mode === 'customer'} onClick={() => switchMode('customer')}><i>💬</i><span>帮我回 Reply</span></button>
+            <label className={mode === 'customer' ? '' : 'off'}><i>🖼️</i><span>截图 Photo</span><input type="file" accept="image/png,image/jpeg,image/webp" disabled={mode !== 'customer'} onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ''; }} /></label>
+            <button type="button" className={mode === 'command' ? 'on' : ''} aria-pressed={mode === 'command'} onClick={() => switchMode('command')}><i>⚡</i><span>告诉 AI Tell AI</span></button>
           </div>
         </div>
       </div>
     </div>
   );
+}
+
+function Avatar({ mine, cust }: { mine: boolean; cust: { id: number; name: string } | null }) {
+  if (mine) return <span className="wa-avatar" style={{ background: '#ff5a36' }} aria-hidden>CX</span>;
+  return <span className="wa-avatar" style={{ background: cust ? avatarColor(cust.id) : '#9aa0a6' }} aria-hidden>{cust ? cust.name.slice(0, 1) : '客'}</span>;
 }
 
 function PaymentCard({ p, onConfirm, onCancel }: { p: Extract<Pending, { kind: 'payment' }>; onConfirm: (c: Candidate, amount: string, accountId: string) => void; onCancel: () => void }) {

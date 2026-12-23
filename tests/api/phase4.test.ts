@@ -5,6 +5,7 @@ import { closeDb, getDb } from '@/server/db/client';
 import { aiUsage, escalations, jobRuns, messages, moneyAccounts, payments, products, qa, settings, users } from '@/server/db/schema';
 import { setAiProvider, type AiRequest } from '@/server/ai/provider';
 import { setTelegramTransport } from '@/server/telegram/send';
+import { listConversations } from '@/server/services/assistant';
 import { createOrder } from '@/server/services/orders';
 import { recordPayment } from '@/server/services/payments';
 import { hashToken } from '@/server/auth/tokens';
@@ -243,5 +244,22 @@ describe('Telegram', () => {
     const summary = tg.find((t) => t.body.chat_id === '9001' && String(t.body.text).includes('今日总结'));
     expect(summary).toBeTruthy();
     expect(String(summary!.body.text)).toMatch(/RM .*RMB/);
+  });
+});
+
+describe('chat list', () => {
+  it("previews each customer's own last message and open orders", async () => {
+    const db = getDb();
+    const a = await makeCustomer('LIST CUSTOMER A', staff.id);
+    const b = await makeCustomer('LIST CUSTOMER B', staff.id);
+    await createOrder(db, boss.session, { customerId: a, staffUserId: staff.id, productId, sellPrice: '3200', cost: '100', currency: 'RM', orderDate: '2030-03-01' });
+    await db.insert(messages).values([
+      { customerId: a, direction: 'customer', text: 'first from A' },
+      { customerId: b, direction: 'customer', text: 'only from B' },
+      { customerId: a, direction: 'staff', sentText: 'last to A' },
+    ]);
+    const items = await listConversations(db, staff.session, 'LIST CUSTOMER');
+    expect(items.find((c) => c.id === a)).toMatchObject({ lastText: 'last to A', openOrders: 1 });
+    expect(items.find((c) => c.id === b)).toMatchObject({ lastText: 'only from B', openOrders: 0 });
   });
 });

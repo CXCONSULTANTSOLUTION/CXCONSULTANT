@@ -37,37 +37,12 @@ td.why { min-width:220px; }
 .receipt h1 { font-size:22px; margin:0; } .receipt .row { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px dashed var(--line); }
 .receipt .big { font-size:26px; font-weight:700; }
 @media print { header.top, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } .receipt { border:0; } }
-/* ---------- AI chat (WhatsApp-style) ---------- */
-.wa { display:grid; grid-template-columns:300px 1fr; height:calc(100vh - 120px); min-height:520px; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#fff; }
-.wa-list { border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; }
-.wa-list .search { padding:10px; border-bottom:1px solid var(--line); background:#f0f2f5; }
-.wa-list .search input { width:100%; }
-.wa-list .items { overflow-y:auto; flex:1; }
-.wa-item { display:flex; gap:10px; padding:10px 12px; border-bottom:1px solid #f0f2f5; cursor:pointer; align-items:center; }
-.wa-item:hover { background:#f5f6f6; } .wa-item.on { background:#e9edef; }
-.wa-avatar { width:38px; height:38px; border-radius:50%; background:#25d366; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; flex:none; }
-.wa-item .t { flex:1; min-width:0; } .wa-item .n { font-weight:600; } .wa-item .p { color:var(--muted); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-.wa-chat { display:flex; flex-direction:column; min-height:0; background:#efeae2; }
-.wa-head { background:#f0f2f5; padding:8px 14px; display:flex; gap:10px; align-items:center; border-bottom:1px solid var(--line); flex-wrap:wrap; }
-.wa-body { flex:1; overflow-y:auto; padding:16px 6%; display:flex; flex-direction:column; gap:6px; }
-.bub { color:var(--ink); max-width:72%; padding:7px 10px 5px; border-radius:8px; box-shadow:0 1px .5px rgba(0,0,0,.13); white-space:pre-wrap; word-break:break-word; }
-.bub.cus { background:#fff; align-self:flex-start; border-top-left-radius:0; }
-.bub.me { background:#d9fdd3; align-self:flex-end; border-top-right-radius:0; }
-.bub.ai { background:#fff8e1; align-self:flex-end; border:1px dashed #f0b429; }
-.bub.card { background:#fff; align-self:center; max-width:560px; width:100%; border:1px solid #d0d7de; }
-.bub .meta { font-size:11px; color:#667781; text-align:right; margin-top:2px; }
-.bub textarea { width:100%; min-height:90px; border:1px solid #c8e6c9; background:#fff; }
+/* ---------- message card (also used on the decisions page) ---------- */
+.bub { color:var(--ink); padding:7px 10px 5px; white-space:pre-wrap; word-break:break-word; }
+.bub.card { background:#fff; max-width:560px; width:100%; border:1px solid #d0d7de; }
+.bub textarea { width:100%; min-height:90px; background:#fff; }
 .bub .row { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; align-items:center; }
-.bub img { max-width:240px; border-radius:6px; display:block; }
 .chip { display:inline-block; padding:2px 8px; border-radius:12px; background:#e7f3ff; color:#0b5394; font-size:12px; }
-.wa-day { align-self:center; background:#fff; color:#54656f; font-size:12px; padding:3px 10px; border-radius:7px; box-shadow:0 1px .5px rgba(0,0,0,.1); }
-.wa-foot { background:#f0f2f5; padding:8px 10px; display:flex; flex-direction:column; gap:6px; }
-.wa-foot .modes { display:flex; gap:6px; }
-.wa-foot .modes button { padding:3px 10px; font-size:12px; }
-.wa-foot .modes button.off { background:#fff; color:var(--muted); border-color:#cbd2dc; }
-.wa-foot .send { display:flex; gap:8px; align-items:end; }
-.wa-foot textarea { flex:1; min-height:44px; max-height:160px; resize:vertical; border-radius:8px; }
-@media (max-width: 760px) { .wa { grid-template-columns:1fr; height:auto; } .wa-list { max-height:220px; } .bub { max-width:92%; } .wa-body { padding:12px; min-height:50vh; } }
 
 /* ===================================================================
    Reminder Hub look (the team's existing tool): white page, black ink,
@@ -105,9 +80,6 @@ td { border-bottom:1px solid var(--line); }
 .badge.red { background:var(--red-bg); color:var(--red); } .badge.green { background:var(--green-bg); color:var(--green); } .badge.grey { background:#E5E5E5; color:var(--muted); }
 .badge.amber { background:var(--amber-bg); color:var(--amber); }
 .receipt { border-radius:0; border:1px solid var(--hard); }
-/* chat keeps its WhatsApp look */
-.wa, .wa button, .wa input, .wa textarea { border-radius:8px; }
-.wa-item, .wa .bub button { border-radius:6px; }
 
 /* ---------- Reminder Hub page layout ---------- */
 .rh-eyebrow { margin:0 0 8px; font-size:13px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
@@ -174,4 +146,98 @@ header.top .brand .short { display:none; }
   .rh-chip { white-space:nowrap; flex:none; }
   .rh-stats { grid-template-columns:repeat(3,minmax(0,1fr)); }
   .rh-lbl { font-size:12px; }
+}
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+
+/* ===================================================================
+   AI replies: WeChat look. Desktop = two panes, phone = chat list,
+   then a full-screen chat with a back arrow.
+   =================================================================== */
+body:has(.wa) { display:flex; flex-direction:column; height:100vh; height:100dvh; overflow:hidden; }
+body:has(.wa) header.top { flex:none; }
+body:has(.wa) main { flex:1; min-height:0; width:100%; padding:16px clamp(16px,3vw,40px); }
+.wa { --wx:#07c160; --wx-line:#e0e0e0; display:grid; grid-template-columns:290px minmax(0,1fr); height:100%; min-height:0; border:1px solid var(--wx-line); border-radius:8px; overflow:hidden; background:#ededed; font-family:-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif; color:#191919; }
+.wa button { --b:var(--wx); --c:#fff; --bd:transparent; background:var(--b); color:var(--c); border:1px solid var(--bd); border-radius:5px; font-weight:500; min-height:34px; padding:0 12px; }
+.wa button:hover:not(:disabled) { background:var(--b); color:var(--c); border-color:var(--bd); filter:brightness(.95); }
+.wa button.secondary { --b:#fff; --c:#191919; --bd:#dcdcdc; }
+.wa button:disabled { --b:#e1e1e1; --c:#9a9a9a; opacity:1; }
+.wa input, .wa select, .wa textarea { border:1px solid #dcdcdc; border-radius:5px; min-height:34px; }
+.wa :focus-visible { outline:2px solid var(--wx); outline-offset:-1px; }
+
+.wa-list { display:flex; flex-direction:column; min-height:0; background:#f7f7f7; border-right:1px solid var(--wx-line); }
+.wa-title { display:none; }
+.wa-list .search { padding:12px; }
+.wa-list .search input { width:100%; border:0; background:#e6e6e6; }
+.wa-list .items { flex:1; overflow-y:auto; }
+.wa button.wa-item { --b:transparent; --c:#191919; display:flex; gap:12px; align-items:center; justify-content:flex-start; width:100%; padding:11px 12px; border:0; border-radius:0; text-align:left; font-weight:400; }
+.wa button.wa-item:hover { --b:#ebebeb; filter:none; } .wa button.wa-item.on { --b:#dadada; }
+.wa-item .t { flex:1; min-width:0; display:block; }
+.wa-item .top { display:flex; gap:8px; align-items:baseline; }
+.wa-item .n { flex:1; display:block; font-size:15px; } .wa-item .p { display:block; font-size:12.5px; color:#767676; min-height:1.5em; }
+.wa-item .n, .wa-item .p { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.wa-item .when { font-size:11.5px; color:#8a8a8a; white-space:nowrap; }
+.wa-avatar { flex:none; width:40px; height:40px; border-radius:5px; color:#fff; font-weight:600; display:flex; align-items:center; justify-content:center; }
+
+.wa-chat { display:flex; flex-direction:column; min-width:0; min-height:0; background:#ededed; }
+.wa-head { flex:none; display:flex; align-items:center; min-height:50px; padding:0 18px; border-bottom:1px solid var(--wx-line); font-size:17px; }
+.wa-head b { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wa button.wa-back { display:none; }
+.wa-order { flex:none; display:flex; gap:10px; align-items:center; padding:6px 18px; background:#f7f7f7; border-bottom:1px solid var(--wx-line); font-size:13px; }
+.wa-order select { flex:1; min-width:0; max-width:460px; } .wa-order a { white-space:nowrap; }
+.wa-body { flex:1; min-height:0; overflow-y:auto; padding:16px 20px; display:flex; flex-direction:column; gap:14px; }
+.wa-body > * { flex:none; }
+.wa-day { align-self:center; max-width:90%; text-align:center; color:#757575; font-size:12px; }
+.wa-row { display:flex; gap:10px; align-items:flex-start; } .wa-row.me { flex-direction:row-reverse; }
+.wa-row .col { display:flex; flex-direction:column; gap:6px; align-items:flex-start; max-width:min(70%,560px); min-width:0; } .wa-row.me .col { align-items:flex-end; }
+.wa-row .col img { max-width:min(220px,100%); border-radius:5px; display:block; }
+.wa-row .meta { font-size:11px; color:#757575; }
+.wa .bub { position:relative; font-size:15px; line-height:1.5; padding:8.5px 12px; border-radius:5px; }
+.wa .bub.cus { background:#fff; } .wa .bub.me { background:#95ec69; }
+.wa .bub.cus::before, .wa .bub.me::before, .wa .bub.ai::before { content:""; position:absolute; top:14px; width:10px; height:10px; background:inherit; transform:rotate(45deg); border-radius:1px; }
+.wa .bub.cus::before { left:-4px; } .wa .bub.me::before, .wa .bub.ai::before { right:-4px; }
+.wa .bub.ai { background:#fff; width:min(82%,560px); min-width:0; white-space:normal; }
+.wa .bub.ai textarea { min-height:110px; field-sizing:content; max-height:45vh; background:#f7f7f7; }
+.wa .bub.card { align-self:center; border:0; border-radius:8px; padding:14px; margin:0; white-space:normal; }
+
+.wa-foot { flex:none; display:flex; flex-direction:column; background:#f7f7f7; border-top:1px solid var(--wx-line); }
+.wa-foot .send { display:flex; gap:10px; align-items:flex-end; padding:4px 14px 12px; }
+.wa-foot textarea { flex:1; min-width:0; min-height:76px; max-height:200px; field-sizing:content; resize:none; padding:8px 10px; border-color:transparent; background:#fff; font-size:15px; }
+.wa-mode { display:flex; gap:8px; align-items:center; padding:8px 14px 4px; font-size:13px; } .wa-mode span { font-weight:600; } .wa-mode img { max-height:64px; border-radius:5px; }
+.wa button.wa-plus { display:none; }
+.wa-tools { order:-1; display:flex; gap:4px; padding:6px 10px 2px; }
+.wa button, .wa-tools label { cursor:pointer; }
+.wa-tools button, .wa-tools label { display:inline-flex; flex-direction:row; align-items:center; gap:6px; min-height:34px; padding:0 10px; font-size:13px; border-radius:5px; }
+.wa .wa-tools button { --b:transparent; --c:#4c4c4c; } .wa .wa-tools button.on { --b:#e3e3e3; --c:#191919; }
+.wa-tools label { position:relative; color:#4c4c4c; } .wa-tools label:hover { background:#ebebeb; } .wa-tools label.off { opacity:.4; }
+.wa-tools label:focus-within { outline:2px solid var(--wx); }
+.wa-tools input { position:absolute; inset:0; width:100%; opacity:0; cursor:pointer; font-size:0; }
+.wa-tools i { font-style:normal; font-size:17px; }
+
+@media (max-width: 760px) {
+  body:has(.wa) main { padding:0; }
+  .wa { display:block; border:0; border-radius:0; }
+  .wa-list, .wa-chat { height:100%; }
+  .wa.list .wa-chat, .wa.chat .wa-list { display:none; }
+  .wa-list { border-right:0; background:#fff; }
+  .wa-title { display:block; background:#ededed; text-align:center; font-size:17px; font-weight:600; padding:11px 12px 3px; }
+  .wa-list .search { background:#ededed; padding:8px 10px; } .wa-list .search input { background:#fff; min-height:38px; font-size:16px; }
+  .wa button.wa-item, .wa button.wa-item.on { --b:#fff; padding:0 0 0 16px; } .wa button.wa-item:active { --b:#dadada; }
+  .wa-item .t { padding:13px 14px 13px 0; border-bottom:1px solid #ececec; }
+  .wa-item .n { font-size:17px; } .wa-item .p { font-size:14px; }
+  .wa-item .wa-avatar { width:48px; height:48px; border-radius:6px; font-size:20px; }
+  .wa-head { position:relative; justify-content:center; min-height:46px; padding:0 52px; }
+  .wa button.wa-back { display:flex; position:absolute; left:0; top:0; bottom:0; width:48px; --b:transparent; --c:#191919; font-size:34px; font-weight:300; line-height:1; padding:0 0 5px; }
+  .wa-order { padding:6px 12px; } .wa-order select { font-size:16px; }
+  .wa-body { padding:14px 12px; }
+  .wa .bub { font-size:16.5px; } .wa .bub.ai { width:calc(100% - 50px); } .wa .bub textarea, .wa .bub input, .wa .bub select { font-size:16px; }
+  .wa-row .col { max-width:calc(100% - 100px); }
+  .wa-foot { padding-bottom:env(safe-area-inset-bottom); }
+  .wa-foot .send { gap:8px; padding:8px 10px; } .wa-foot textarea { min-height:40px; max-height:120px; font-size:16px; padding:8px 10px; }
+  .wa-foot .send button { min-height:40px; }
+  .wa button.wa-plus { display:flex; flex:none; width:34px; padding:0; --b:transparent; --c:#191919; font-size:26px; font-weight:300; }
+  .wa button.wa-send:disabled { display:none; }
+  .wa-tools { display:none; order:0; } .wa-foot.more .wa-tools { display:grid; grid-template-columns:repeat(4,1fr); align-items:start; gap:12px; padding:18px 14px; border-top:1px solid var(--wx-line); }
+  .wa .wa-tools button, .wa-tools label { flex-direction:column; justify-content:flex-start; gap:6px; padding:0; font-size:12px; text-align:center; }
+  .wa .wa-tools button.on { --b:transparent; } .wa-tools label:hover { background:none; }
+  .wa-tools i { width:58px; height:58px; border-radius:14px; background:#fff; display:flex; align-items:center; justify-content:center; font-size:26px; } .wa-tools button.on i { box-shadow:inset 0 0 0 2px var(--wx); }
 }

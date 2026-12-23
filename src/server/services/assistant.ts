@@ -217,13 +217,16 @@ export async function listConversations(db: DB, user: SessionUser, q?: string) {
   if (!canUse(user)) throw forbidden();
   const scope = customerScope(user);
   const like = q ? `%${q.replace(/[\\%_]/g, (m) => '\\' + m)}%` : null;
+  // Written out in full: in a one-table select drizzle prints ${customers.id} as just "id", which inside
+  // these subqueries would mean the message's or order's own id (and show another customer's message).
+  const custId = sql.raw('"customers"."id"');
   const rows = await db
     .select({
       id: customers.id,
       name: customers.name,
-      lastAt: sql<string | null>`(select max(m.created_at)::text from messages m where m.customer_id = ${customers.id})`,
-      lastText: sql<string | null>`(select coalesce(m.sent_text, m.text) from messages m where m.customer_id = ${customers.id} order by m.id desc limit 1)`,
-      openOrders: sql<number>`(select count(*)::int from orders o where o.customer_id = ${customers.id} and not o.cancelled and o.stage < 10)`,
+      lastAt: sql<string | null>`(select max(m.created_at)::text from messages m where m.customer_id = ${custId})`,
+      lastText: sql<string | null>`(select coalesce(m.sent_text, m.text) from messages m where m.customer_id = ${custId} order by m.id desc limit 1)`,
+      openOrders: sql<number>`(select count(*)::int from orders o where o.customer_id = ${custId} and not o.cancelled and o.stage < 10)`,
     })
     .from(customers)
     .where(and(scope, sql`${customers.erasedAt} is null`, like ? ilike(customers.name, like) : sql`exists (select 1 from messages m where m.customer_id = ${customers.id})`))
