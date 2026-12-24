@@ -12,6 +12,13 @@ export async function listProducts(db: DB, user: SessionUser, q?: string) {
 }
 
 /**
+ * Never on the price list, even with an approved price: immigration clearance bought for someone (保关, 绕关, 买关),
+ * overstay/visa "activation", extensions without the person present, and borrowed tickets. Many of these have no
+ * 合规复核 mark because they come from CX_2026 and not from the knowledge base.
+ */
+const NOT_ON_PRICE_LIST = '保关|绕关|买关|激活|人不去|借票';
+
+/**
  * Customer-facing price list: active, un-merged products that have a firm (approved) or
  * indicative (reference) price. Costs and margins are never selected here.
  */
@@ -32,6 +39,7 @@ export async function listPriceList(db: DB) {
       and(
         eq(products.status, 'active'),
         isNull(products.mergedIntoId),
+        sql`${products.name} !~ ${NOT_ON_PRICE_LIST}`,
         or(isNotNull(products.approvedPrice), isNotNull(products.referencePrice)),
       ),
     )

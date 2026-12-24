@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { getDb } from '@/server/db/client';
 import { createOrder, getOrder, updateFulfilment } from '@/server/services/orders';
 import { DELIVERY_STAGE } from '@/server/domain/stages';
+import { listPriceList } from '@/server/services/catalog';
+import { products } from '@/server/db/schema';
 import { makeCustomer, makeUser } from './helpers';
 
 describe('order delivery & payment confirmation', () => {
@@ -38,5 +40,23 @@ describe('order delivery & payment confirmation', () => {
     const custId = await makeCustomer('SCOPED CUSTOMER', owner.id);
     const order = await createOrder(db, owner.session, { customerId: custId, sellPrice: '200' });
     await expect(updateFulfilment(db, other.session, order.id, { delivered: true })).rejects.toThrow();
+  });
+});
+
+describe('price list', () => {
+  it('shows ordinary priced services only: no 保关/激活, nothing under review or paused, no cost', async () => {
+    const db = getDb();
+    await db.insert(products).values([
+      { name: 'PL 学生证', referencePrice: '29000', referenceCost: '24000' },
+      { name: 'PL 没有价格' },
+      { name: 'PL 保关(K1/K2)', approvedPrice: '750' },
+      { name: 'PL 逾期激活(新山)', referencePrice: '1500' },
+      { name: 'PL 延期(人不去)', referencePrice: '2300' },
+      { name: 'PL 复核', approvedPrice: '900', status: 'compliance_review' },
+      { name: 'PL 暂停', approvedPrice: '900', status: 'not_offered' },
+    ]);
+    const rows = (await listPriceList(db)).filter((p) => p.name.startsWith('PL '));
+    expect(rows.map((p) => p.name)).toEqual(['PL 学生证']);
+    expect(JSON.stringify(rows)).not.toContain('24000');
   });
 });
