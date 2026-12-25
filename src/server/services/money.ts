@@ -54,6 +54,22 @@ export const flowQuerySchema = z.object({
 
 type Bucket = { in: ReturnType<typeof d>; out: ReturnType<typeof d> };
 
+/**
+ * The money account a payment belongs to. Normally that is the account picked when the payment was
+ * recorded (account_id). Historical imports from the old system carry the account only as free text
+ * in `method` (e.g. "10/20 SEPADUJAYA RM62090"), so when there is no account_id we match that text
+ * against each account's aliases, within the same currency. Resolved at read time so the immutable
+ * payment ledger is never edited. A bare "-" placeholder counts as not recorded.
+ */
+const resolvedAccountName = sql<string | null>`(
+  select a.name from money_accounts a
+  where (${payments.accountId} is not null and a.id = ${payments.accountId})
+     or (${payments.accountId} is null and a.currency = ${orders.currency}
+         and exists (select 1 from unnest(a.aliases) al where ${payments.method} ilike '%' || al || '%'))
+  order by (a.id = ${payments.accountId}) desc nulls last, a.id
+  limit 1)`;
+const cleanMethod = sql<string | null>`nullif(nullif(btrim(${payments.method}), ''), '-')`;
+
 /** Totals per period and currency, plus where money came from and went to. */
 export async function moneyFlow(db: DB, user: SessionUser, input: Record<string, unknown>) {
   assertCanSeeMoney(user);
@@ -70,13 +86,12 @@ export async function moneyFlow(db: DB, user: SessionUser, input: Record<string,
       period: sql<string>`to_char(${payments.paidOn}, ${fmt})`,
       currency: orders.currency,
       kind: payments.kind,
-      via: sql<string>`coalesce(${moneyAccounts.name}, nullif(${payments.method}, ''), '未记录 Not recorded')`,
+      via: sql<string>`coalesce(${resolvedAccountName}, ${cleanMethod}, '未记录 Not recorded')`,
       amount: sql<string>`sum(${payments.amount})::text`,
       n: sql<number>`count(*)::int`,
     })
     .from(payments)
     .innerJoin(orders, eq(orders.id, payments.orderId))
-    .leftJoin(moneyAccounts, eq(moneyAccounts.id, payments.accountId))
     .where(payWhere)
     .groupBy(sql`1`, orders.currency, payments.kind, sql`4`);
 
@@ -166,7 +181,7 @@ export async function movements(db: DB, user: SessionUser, opts: { from?: string
       kind: payments.kind,
       currency: orders.currency,
       amount: payments.amount,
-      account: sql<string | null>`coalesce(${moneyAccounts.name}, nullif(${payments.method}, ''))`,
+      account: sql<string | null>`coalesce(${resolvedAccountName}, ${cleanMethod})`,
       party: customers.name,
       orderNo: orders.orderNo,
       reference: payments.reference,
@@ -176,7 +191,6 @@ export async function movements(db: DB, user: SessionUser, opts: { from?: string
     .from(payments)
     .innerJoin(orders, eq(orders.id, payments.orderId))
     .innerJoin(customers, eq(customers.id, orders.customerId))
-    .leftJoin(moneyAccounts, eq(moneyAccounts.id, payments.accountId))
     .where(
       and(
         sql`${payments.kind} <> 'reversal'`,
@@ -365,9 +379,19 @@ export async function accountBalances(db: DB, user: SessionUser) {
   assertCanSeeMoney(user);
   const accounts = await db.select().from(moneyAccounts).orderBy(asc(moneyAccounts.currency), asc(moneyAccounts.name));
   const inRows = (await db.execute(sql`
-    select p.account_id, sum(case when p.kind = 'refund' then -p.amount else p.amount end)::text as amt
-    from payments p where p.kind <> 'reversal' and p.reversed_by_payment_id is null and p.account_id is not null
-      and p.paid_on >= coalesce((select opening_date from money_accounts a where a.id = p.account_id), '1900-01-01')
+    select t.account_id, sum(case when t.kind = 'refund' then -t.amount else t.amount end)::text as amt
+    from (
+      select p.kind, p.amount, p.paid_on,
+        (select a.id from money_accounts a
+           where (p.account_id is not null and a.id = p.account_id)
+              or (p.account_id is null and a.currency = o.currency
+                  and exists (select 1 from unnest(a.aliases) al where p.method ilike '%' || al || '%'))
+           order by (a.id = p.account_id) desc nulls last, a.id limit 1) as account_id
+      from payments p join orders o on o.id = p.order_id
+      where p.kind <> 'reversal' and p.reversed_by_payment_id is null
+    ) t
+    where t.account_id is not null
+      and t.paid_on >= coalesce((select opening_date from money_accounts a where a.id = t.account_id), '1900-01-01')
     group by 1`)) as unknown as { account_id: number; amt: string }[];
   const outRows = (await db.execute(sql`
     select account_id, to_account_id, kind, sum(amount)::text as amt from payouts
@@ -386,7 +410,10 @@ export async function accountBalances(db: DB, user: SessionUser) {
   const unassigned = (await db.execute(sql`
     select o.currency, sum(case when p.kind = 'refund' then -p.amount else p.amount end)::text as amt, count(*)::int as n
     from payments p join orders o on o.id = p.order_id
-    where p.kind <> 'reversal' and p.reversed_by_payment_id is null and p.account_id is null group by 1`)) as unknown as { currency: Currency; amt: string; n: number }[];
+    where p.kind <> 'reversal' and p.reversed_by_payment_id is null and p.account_id is null
+      and not exists (select 1 from money_accounts a where a.currency = o.currency
+          and exists (select 1 from unnest(a.aliases) al where p.method ilike '%' || al || '%'))
+    group by 1`)) as unknown as { currency: Currency; amt: string; n: number }[];
   return {
     accounts: accounts.map((a) => ({ id: a.id, name: a.name, kind: a.kind, currency: a.currency, holder: a.holder, active: a.active, balance: (bal.get(a.id) ?? d(0)).toFixed(2) })),
     notAssigned: unassigned.map((u) => ({ currency: u.currency, amount: d(u.amt).toFixed(2), payments: u.n })),
